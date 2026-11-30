@@ -1,0 +1,116 @@
+{
+  "schemaVersion": 1,
+  "generatedAtMs": 1796032262000,
+  "mode": "LIVE",
+  "riskHalted": false,
+  "recoveryHold": false,
+  "cash": {
+    "cashCents": 49194,
+    "reservedCents": 486,
+    "freeCashCents": 48708
+  },
+  "quota": {
+    "filledBuysToday": 6,
+    "pendingEntrySlots": 1,
+    "max": 100
+  },
+  "exposure": {
+    "totalCents": 1292,
+    "capCents": 10000
+  },
+  "dailyLoss": {
+    "lossCents": 120,
+    "haltAtCents": 2500
+  },
+  "positions": [
+    {
+      "ticker": "KXNBA-LAL-YES",
+      "gameId": "GAME-LAL-BOS",
+      "ownedQty": 6,
+      "entryCostCents": 480,
+      "entryFeesCents": 6,
+      "stopReferenceCents": 468,
+      "exitLatched": false,
+      "exitState": "NONE"
+    },
+    {
+      "ticker": "KXNBA-MIA-YES",
+      "gameId": "GAME-MIA-NYK",
+      "ownedQty": 4,
+      "entryCostCents": 316,
+      "entryFeesCents": 4,
+      "stopReferenceCents": 308,
+      "exitLatched": true,
+      "exitState": "BLOCKED_NO_BIDS"
+    }
+  ],
+  "openOrders": [
+    {
+      "orderId": "KXNBA-DEN-YES-B-1",
+      "ticker": "KXNBA-DEN-YES",
+      "side": "BUY",
+      "qty": 6,
+      "filledQty": 0,
+      "status": "PENDING",
+      "reservationCents": 486,
+      "limitPriceCents": 80
+    }
+  ],
+  "entryBlocks": [
+    {
+      "ticker": "KXNBA-GSW-YES",
+      "reason": "ASK_ABOVE_CAP",
+      "detail": "best YES ask 84c exceeds cap 80c",
+      "atMs": 1796032240000
+    },
+    {
+      "ticker": "KXNBA-MIA-YES",
+      "reason": "EXIT_BLOCKED_NO_BIDS",
+      "detail": "latched exit has no YES bids",
+      "atMs": 1796032255000
+    }
+  ],
+  "recentAudit": [
+    {
+      "seq": 101,
+      "atMs": 1796032210000,
+      "kind": "ENTRY_ADMITTED",
+      "target": "PRODUCTION",
+      "ticker": "KXNBA-LAL-YES",
+      "detail": { "qty": 6, "reservationCents": 486 }
+    },
+    {
+      "seq": 102,
+      "atMs": 1796032215000,
+      "kind": "FILL_APPLIED",
+      "target": "PRODUCTION",
+      "ticker": "KXNBA-LAL-YES",
+      "detail": { "orderId": "KXNBA-LAL-YES-B-1", "qty": 6, "priceCents": 80 }
+    },
+    {
+      "seq": 103,
+      "atMs": 1796032240000,
+      "kind": "ENTRY_SKIPPED",
+      "target": "PRODUCTION",
+      "ticker": "KXNBA-GSW-YES",
+      "reason": "ASK_ABOVE_CAP",
+      "detail": { "bestAskCents": 84 }
+    },
+    {
+      "seq": 104,
+      "atMs": 1796032255000,
+      "kind": "STOP_TRIGGERED",
+      "target": "PRODUCTION",
+      "ticker": "KXNBA-MIA-YES",
+      "detail": { "bidProceedsCents": 0, "stopReferenceCents": 308 }
+    },
+    {
+      "seq": 105,
+      "atMs": 1796032255000,
+      "kind": "EXIT_BLOCKED",
+      "target": "PRODUCTION",
+      "ticker": "KXNBA-MIA-YES",
+      "reason": "EXIT_BLOCKED_NO_BIDS"
+    }
+  ]
+}

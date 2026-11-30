@@ -1,0 +1,116 @@
+import { useEffect, useState, type ChangeEvent } from 'react';
+import type { Snapshot } from '../../src/types.js';
+import { StatusPanel } from './StatusPanel.js';
+import { parseSnapshot } from './snapshot.js';
+
+type LoadState =
+  | { kind: 'loading' }
+  | { kind: 'error'; message: string; source: string }
+  | { kind: 'ready'; snapshot: Snapshot; source: string };
+
+function parseJsonAndValidate(rawText: string, source: string): LoadState {
+  let json: unknown;
+  try {
+    json = JSON.parse(rawText);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Invalid JSON';
+    return { kind: 'error', source, message: `Failed to parse ${source}: ${msg}` };
+  }
+  const parsed = parseSnapshot(json);
+  if (!parsed.ok) {
+    return { kind: 'error', source, message: `Invalid snapshot in ${source}: ${parsed.error}` };
+  }
+  return { kind: 'ready', snapshot: parsed.snapshot, source };
+}
+
+export function App() {
+  const [state, setState] = useState<LoadState>({ kind: 'loading' });
+
+  useEffect(() => {
+    let active = true;
+    fetch('./snapshot.json')
+      .then(async (res) => {
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status} ${res.statusText}`);
+        }
+        return res.text();
+      })
+      .then((text) => {
+        if (active) {
+          setState(parseJsonAndValidate(text, './snapshot.json'));
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          const msg = err instanceof Error ? err.message : String(err);
+          setState({
+            kind: 'error',
+            source: './snapshot.json',
+            message: `Could not load ./snapshot.json: ${msg}`,
+          });
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    file
+      .text()
+      .then((text) => {
+        setState(parseJsonAndValidate(text, file.name));
+      })
+      .catch((err) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        setState({
+          kind: 'error',
+          source: file.name,
+          message: `Could not read ${file.name}: ${msg}`,
+        });
+      });
+  }
+
+  return (
+    <main className="app-shell">
+      <header className="top-bar">
+        <div>
+          <h1>Kairos Safe Trading Simulation</h1>
+          <p className="subtitle">
+            Read-only status panel
+            {state.kind !== 'loading' ? ` — Source: ${state.source}` : ''}
+          </p>
+        </div>
+        <label className="file-picker">
+          <span>Load snapshot JSON</span>
+          <input type="file" accept=".json" onChange={handleFileChange} />
+        </label>
+      </header>
+
+      {state.kind === 'loading' && (
+        <div className="panel">
+          <div className="sim-banner" role="note">
+            SIMULATION — no real trading
+          </div>
+          <p className="status-box">Loading ./snapshot.json…</p>
+        </div>
+      )}
+
+      {state.kind === 'error' && (
+        <div className="panel">
+          <div className="sim-banner" role="note">
+            SIMULATION — no real trading
+          </div>
+          <div className="error-box" role="alert">
+            <strong>Snapshot load error:</strong> {state.message}
+          </div>
+        </div>
+      )}
+
+      {state.kind === 'ready' && <StatusPanel snapshot={state.snapshot} />}
+    </main>
+  );
+}

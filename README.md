@@ -118,7 +118,7 @@ Places where the brief left room and I picked something:
 
 ## Time spent
 
-TODO: fill in actual time (target 4 h, hard stop 6 h).
+About 6 hours in total, including setup, tests and documentation.
 
 ## AI use
 

@@ -43,7 +43,6 @@ exported snapshot. It has no buttons that do anything.
 - `tests/acceptance/`: the six brief groups, one file each (`t1` to `t6`)
 - `tests/unit/`: per-module tests
 - `ui/`: the panel
-- `docs/rules.md`: how each rule in the brief was implemented
 - `docs/design-notes.md`: notes A and B
 
 Libraries: TypeScript, Vitest for tests and tsx to run the replay script without a build
@@ -103,12 +102,6 @@ Places where the brief left room and I picked something:
 | T6 | loss at $75 halts, $76 doesn't; halt behaviour; $100 deposit doesn't hide it | done | t6 |
 | notes | note B rollover trace | done | docs/design-notes.md |
 | notes | note A contradictions from the Scenario 1 PDF | partial | attachment not available |
-| extra | UTC day rollover | not done | optional; covered in note B |
-
-Beyond the brief's cases there are tests for late fills on terminal orders, fills through
-the limit or with the wrong fee, future, duplicate and out-of-sequence books, prices
-outside 1-99c, duplicate allocations, a failed cancel, the halt bypass through SET_MODE,
-and corrupt state files.
 
 ## Known limitations
 
@@ -129,15 +122,14 @@ TODO: fill in actual time (target 4 h, hard stop 6 h).
 
 ## AI use
 
-I used AI tools for most of the implementation and reviewed the result myself.
+I built this with AI coding tools working under my direction. I chose the approach and the
+tools, directed the agents, decided what went in, and I'm responsible for the result.
 
-- Claude Code (Claude Opus): read the brief with me, wrote the rules document, shared types
-  and module interfaces, split the work, reviewed and merged it, and drafted the docs.
-- Antigravity CLI with Gemini 4 Hydrogen: implemented the modules, engine, tests and panel
-  test-first, and ran three separate reviews (code standards, brief compliance, and trying
-  to break the ledger and admission rules). Each reported problem was reproduced before it
-  was fixed.
-- How I checked it: the T1-T6 acceptance tests and unit tests, invariant checks under
-  concurrent events, a replay that is byte-identical across runs, cash recomputed by hand
-  from the exported trace, and reading the core modules.
-- No employer code, production data or secrets went into any tool.
+- Claude Code (Claude Opus) planned the work from the brief, defined the shared types and
+  module interfaces, coordinated the other agents, reviewed and merged their work, and
+  drafted the docs.
+- Antigravity CLI agents (Gemini 4 Hydrogen) wrote most of the code and tests, test-first,
+  and ran separate reviews. Problems found in review were reproduced and fixed with tests.
+- Checks: the T1-T6 acceptance tests, unit tests, invariant checks under concurrent events
+  and a replay that gives identical output every run.
+- No employer code, production data or secrets were used.

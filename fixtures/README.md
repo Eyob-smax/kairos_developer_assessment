@@ -33,7 +33,7 @@ npm run replay -- fixtures/session.json [--out <dir>] [--ui]
   `reject: true` to make the submit fail. Order ids are predictable: `<ticker>-B-<n>` for
   buys and `<ticker>-S-<n>` for sells.
 - `events` are TRADE, BOOK, FILL, ORDER_OUTCOME, OPERATOR, VALUATION and ALLOCATION (shapes
-  in `docs/rules.md`). Books need a per-ticker `seq` that goes up by at least one each time.
+  in `src/types.ts`). Books need a per-ticker `seq` that goes up by at least one each time.
   The extra event `{ "type": "SAVE_AND_RELOAD" }` saves the state, loads it back into a new
   engine (which puts it in recovery hold) and carries on.
 

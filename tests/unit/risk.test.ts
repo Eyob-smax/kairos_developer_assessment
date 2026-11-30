@@ -42,8 +42,8 @@ function makeMetrics(overrides: Partial<LedgerMetrics> = {}): LedgerMetrics {
   };
 }
 
-describe('book normalization and YES ask derivation (R-BOOK-1)', () => {
-  it('R-BOOK-1: normalizeBids copies, drops qty <= 0, and sorts descending without mutating input', () => {
+describe('book levels', () => {
+  it('normalizeBids sorts, drops empty levels and copies', () => {
     const input: Level[] = [
       [75, 4],
       [79, 0],
@@ -63,7 +63,7 @@ describe('book normalization and YES ask derivation (R-BOOK-1)', () => {
     expect(input).toEqual(snapshot);
   });
 
-  it('R-BOOK-1: yesAskLevels derives 100 - noBidPrice ascending and drops qty <= 0', () => {
+  it('YES asks come from NO bids', () => {
     const asks = yesAskLevels({
       noBids: [
         [18, 5],
@@ -80,7 +80,7 @@ describe('book normalization and YES ask derivation (R-BOOK-1)', () => {
     ]);
   });
 
-  it('R-BOOK-1: bestYesBid returns highest valid bid or null when empty', () => {
+  it('bestYesBid', () => {
     expect(bestYesBid({ yesBids: [[70, 5], [79, 2], [85, 0]] })).toBe(79);
     expect(bestYesBid({ yesBids: [[70, 0], [65, -1]] })).toBeNull();
     expect(bestYesBid({ yesBids: [] })).toBeNull();
@@ -88,8 +88,8 @@ describe('book normalization and YES ask derivation (R-BOOK-1)', () => {
   });
 });
 
-describe('freshness (R-FRESH-1, R-FRESH-2, R-FRESH-3)', () => {
-  it('R-FRESH-1..3: returns FUTURE when ahead of clock, FRESH at <= maxAgeMs, STALE at maxAgeMs + 1', () => {
+describe('freshness', () => {
+  it('future, fresh up to the limit, stale 1 ms after', () => {
     const now = 10_000;
     const maxAge = 2_000;
 
@@ -100,8 +100,8 @@ describe('freshness (R-FRESH-1, R-FRESH-2, R-FRESH-3)', () => {
   });
 });
 
-describe('grossProceeds (R-EXIT-1, R-ENTRY-3)', () => {
-  it('R-EXIT-1, R-ENTRY-3: walks bids best-first, ignores qty <= 0, unfillable remainder is 0', () => {
+describe('grossProceeds', () => {
+  it('walks bids best-first and counts unfillable size as zero', () => {
     const bids: Level[] = [
       [75, 4],
       [79, 2],
@@ -117,11 +117,11 @@ describe('grossProceeds (R-EXIT-1, R-ENTRY-3)', () => {
   });
 });
 
-describe('qualifyingSellDepth and sellLimitPrice (R-ENTRY-1, R-EXIT-4, R-EXIT-5)', () => {
-  it('R-ENTRY-1: qualifyingSellDepth sums qty at >= max(1, best - 2) and handles unsorted/empty bids', () => {
+describe('sell depth and sell price', () => {
+  it('counts depth at or above best bid - 2', () => {
     expect(qualifyingSellDepth([])).toBe(0);
     expect(qualifyingSellDepth([[79, 0]])).toBe(0);
-    // best=79 -> threshold=77: includes 79(2) + 77(4) = 6, excludes 76(10) and 80(0)
+    // best 79 -> threshold 77: 79(2) + 77(4) = 6; 76 and the zero level are excluded
     expect(
       qualifyingSellDepth([
         [76, 10],
@@ -130,7 +130,7 @@ describe('qualifyingSellDepth and sellLimitPrice (R-ENTRY-1, R-EXIT-4, R-EXIT-5)
         [79, 2],
       ]),
     ).toBe(6);
-    // best=2 -> threshold=max(1, 0)=1: includes 2(3) + 1(5) = 8
+    // best 2 -> threshold max(1, 0) = 1: 2(3) + 1(5) = 8
     expect(
       qualifyingSellDepth([
         [1, 5],
@@ -139,7 +139,7 @@ describe('qualifyingSellDepth and sellLimitPrice (R-ENTRY-1, R-EXIT-4, R-EXIT-5)
     ).toBe(8);
   });
 
-  it('R-EXIT-4, R-EXIT-5: sellLimitPrice returns max(1, best - 2) or null when empty; handles unsorted input', () => {
+  it('sells at best bid - 2, never below 1c', () => {
     expect(sellLimitPrice([[78, 1]])).toBe(76);
     expect(sellLimitPrice([[85, 1]])).toBe(83);
     expect(sellLimitPrice([[75, 1]])).toBe(73);
@@ -157,8 +157,8 @@ describe('qualifyingSellDepth and sellLimitPrice (R-ENTRY-1, R-EXIT-4, R-EXIT-5)
   });
 });
 
-describe('planEntry (R-ENTRY-1, R-ENTRY-2, R-ENTRY-3, R-BOOK-1)', () => {
-  it('R-ENTRY-1..3: brief T2 happy path — D=$500 gives q=6, reservation=486, bEntry=474, binding MAX_BUY_DEBIT', () => {
+describe('planEntry', () => {
+  it('$500 gives 6 contracts, 486c reserved, 474c entry reference', () => {
     const result = planEntry(makeBook([[79, 10]], [[20, 10]]), makeMetrics(), DEFAULT_CONFIG);
 
     expect(result).toEqual({
@@ -175,7 +175,7 @@ describe('planEntry (R-ENTRY-1, R-ENTRY-2, R-ENTRY-3, R-BOOK-1)', () => {
     });
   });
 
-  it('R-ENTRY-1: returns NO_ASK when no valid NO bids exist', () => {
+  it('skips with no NO bids', () => {
     expect(planEntry(makeBook([[79, 10]], []), makeMetrics(), DEFAULT_CONFIG)).toMatchObject({
       ok: false,
       reason: 'NO_ASK',
@@ -186,13 +186,13 @@ describe('planEntry (R-ENTRY-1, R-ENTRY-2, R-ENTRY-3, R-BOOK-1)', () => {
     });
   });
 
-  it('R-ENTRY-1, R-BOOK-1: returns ASK_ABOVE_CAP when best YES ask > 80 (NO bid 19 => ask 81)', () => {
+  it('skips when the best ask is above 80c', () => {
     const result = planEntry(makeBook([[79, 10]], [[19, 10]]), makeMetrics(), DEFAULT_CONFIG);
     expect(result).toMatchObject({ ok: false, reason: 'ASK_ABOVE_CAP' });
   });
 
-  it('R-ENTRY-1: caps qty at eligibleAskDepth (asks <= 80) when depth < capitalQty', () => {
-    // NO bid 20x3 => YES ask 80x3; NO bid 19x10 => YES ask 81x10 (ineligible)
+  it('is capped by the ask depth at or below 80c', () => {
+    // NO 20x3 is a YES ask of 80x3; NO 19x10 is 81x10 and not eligible
     const result = planEntry(
       makeBook([[79, 10]], [[20, 3], [19, 10]]),
       makeMetrics(),
@@ -213,7 +213,7 @@ describe('planEntry (R-ENTRY-1, R-ENTRY-2, R-ENTRY-3, R-BOOK-1)', () => {
     });
   });
 
-  it('R-ENTRY-1: returns NO_YES_BIDS when there are no valid YES bids', () => {
+  it('skips with no YES bids', () => {
     expect(planEntry(makeBook([], [[20, 10]]), makeMetrics(), DEFAULT_CONFIG)).toMatchObject({
       ok: false,
       reason: 'NO_YES_BIDS',
@@ -224,8 +224,8 @@ describe('planEntry (R-ENTRY-1, R-ENTRY-2, R-ENTRY-3, R-BOOK-1)', () => {
     });
   });
 
-  it('R-ENTRY-1: returns INSUFFICIENT_SELL_DEPTH without shrinking q; passes at exact equality', () => {
-    // q = 6, best YES bid = 79 -> threshold 77; depth at >=77 is 3+2 = 5 < 6 (76x10 excluded)
+  it('skips on thin sell depth without shrinking the order', () => {
+    // threshold 77; depth 3 + 2 = 5 < 6
     const insufficient = planEntry(
       makeBook([[79, 3], [77, 2], [76, 10]], [[20, 10]]),
       makeMetrics(),
@@ -233,7 +233,7 @@ describe('planEntry (R-ENTRY-1, R-ENTRY-2, R-ENTRY-3, R-BOOK-1)', () => {
     );
     expect(insufficient).toMatchObject({ ok: false, reason: 'INSUFFICIENT_SELL_DEPTH' });
 
-    // Depth at >=77 is 3+3 = 6 === q -> passes with q=6
+    // depth 3 + 3 = 6, exactly q
     const exact = planEntry(
       makeBook([[79, 3], [77, 3], [76, 10]], [[20, 10]]),
       makeMetrics(),
@@ -245,7 +245,7 @@ describe('planEntry (R-ENTRY-1, R-ENTRY-2, R-ENTRY-3, R-BOOK-1)', () => {
     });
   });
 
-  it('R-ENTRY-1: enforces GAME_EXPOSURE boundaries (486->6, 485->5, 81->1, 80->INSUFFICIENT_CAPITAL)', () => {
+  it('game exposure boundaries', () => {
     const book = makeBook([[79, 10]], [[20, 10]]);
 
     expect(
@@ -273,10 +273,9 @@ describe('planEntry (R-ENTRY-1, R-ENTRY-2, R-ENTRY-3, R-BOOK-1)', () => {
     }
   });
 
-  it('R-ENTRY-1: enforces TOTAL_EXPOSURE, FREE_CASH, and DAILY_SPEND boundaries (486/485, 81/80)', () => {
+  it('total exposure, free cash and daily spend boundaries', () => {
     const book = makeBook([[79, 10]], [[20, 10]]);
 
-    // TOTAL_EXPOSURE (cap 10000)
     expect(
       planEntry(book, makeMetrics({ totalExposureCents: 10_000 - 486 }), DEFAULT_CONFIG),
     ).toMatchObject({ ok: true, plan: { qty: 6, bindingLimit: 'TOTAL_EXPOSURE' } });
@@ -294,7 +293,6 @@ describe('planEntry (R-ENTRY-1, R-ENTRY-2, R-ENTRY-3, R-BOOK-1)', () => {
     expect(totalFail).toMatchObject({ ok: false, reason: 'INSUFFICIENT_CAPITAL' });
     if (!totalFail.ok) expect(totalFail.detail).toContain('TOTAL_EXPOSURE');
 
-    // FREE_CASH
     expect(planEntry(book, makeMetrics({ freeCashCents: 486 }), DEFAULT_CONFIG)).toMatchObject({
       ok: true,
       plan: { qty: 6, bindingLimit: 'FREE_CASH' },
@@ -311,7 +309,6 @@ describe('planEntry (R-ENTRY-1, R-ENTRY-2, R-ENTRY-3, R-BOOK-1)', () => {
     expect(cashFail).toMatchObject({ ok: false, reason: 'INSUFFICIENT_CAPITAL' });
     if (!cashFail.ok) expect(cashFail.detail).toContain('FREE_CASH');
 
-    // DAILY_SPEND (cap 50000 - grossBuySpendTodayCents - pendingBuyReservationCents)
     expect(
       planEntry(
         book,
@@ -338,16 +335,16 @@ describe('planEntry (R-ENTRY-1, R-ENTRY-2, R-ENTRY-3, R-BOOK-1)', () => {
     if (!dailyFail.ok) expect(dailyFail.detail).toContain('DAILY_SPEND');
   });
 
-  it('R-ENTRY-1: breaks tied minimum budgets in precedence order and clamps negative budget to 0', () => {
+  it('resolves ties in a fixed order and never goes negative', () => {
     const book = makeBook([[79, 10]], [[20, 10]]);
 
-    // MAX_BUY_DEBIT (500) tied with FREE_CASH (500) -> MAX_BUY_DEBIT wins
+    // tie between max buy debit and free cash at 500
     expect(planEntry(book, makeMetrics({ freeCashCents: 500 }), DEFAULT_CONFIG)).toMatchObject({
       ok: true,
       plan: { bindingLimit: 'MAX_BUY_DEBIT' },
     });
 
-    // FREE_CASH (486) tied with GAME_EXPOSURE remaining (486) -> FREE_CASH wins
+    // tie between free cash and game exposure at 486
     expect(
       planEntry(
         book,
@@ -356,7 +353,6 @@ describe('planEntry (R-ENTRY-1, R-ENTRY-2, R-ENTRY-3, R-BOOK-1)', () => {
       ),
     ).toMatchObject({ ok: true, plan: { bindingLimit: 'FREE_CASH' } });
 
-    // Negative remaining exposure -> INSUFFICIENT_CAPITAL (not negative qty)
     const overExposed = planEntry(
       book,
       makeMetrics({ totalExposureCents: 10_500 }),
@@ -367,9 +363,8 @@ describe('planEntry (R-ENTRY-1, R-ENTRY-2, R-ENTRY-3, R-BOOK-1)', () => {
   });
 });
 
-describe('checkAdmission (R-ADMIT-1, R-ENTRY-1)', () => {
-  it('R-ADMIT-1: checks CONTRACT_ACTIVE first, then QUOTA_EXHAUSTED (99+0 passes, 99+1 & 100 fail)', () => {
-    // CONTRACT_ACTIVE beats every other failure
+describe('checkAdmission', () => {
+  it('checks the contract first, then the quota', () => {
     expect(
       checkAdmission(
         makeMetrics({
@@ -383,7 +378,7 @@ describe('checkAdmission (R-ADMIT-1, R-ENTRY-1)', () => {
       ),
     ).toMatchObject({ ok: false, reason: 'CONTRACT_ACTIVE' });
 
-    // Quota equality (99 + 0 + 1 <= 100) passes
+    // 99 + 0 + 1 <= 100
     expect(
       checkAdmission(
         makeMetrics({ filledBuysToday: 99, pendingEntrySlots: 0 }),
@@ -392,7 +387,7 @@ describe('checkAdmission (R-ADMIT-1, R-ENTRY-1)', () => {
       ),
     ).toEqual({ ok: true });
 
-    // 99 filled + 1 pending fails before SLOTS_EXHAUSTED
+    // 99 + 1 pending + 1 > 100
     expect(
       checkAdmission(
         makeMetrics({ filledBuysToday: 99, pendingEntrySlots: 1, activeContracts: 20 }),
@@ -401,7 +396,6 @@ describe('checkAdmission (R-ADMIT-1, R-ENTRY-1)', () => {
       ),
     ).toMatchObject({ ok: false, reason: 'QUOTA_EXHAUSTED' });
 
-    // 100 filled + 0 pending fails
     expect(
       checkAdmission(
         makeMetrics({ filledBuysToday: 100, pendingEntrySlots: 0 }),
@@ -411,7 +405,7 @@ describe('checkAdmission (R-ADMIT-1, R-ENTRY-1)', () => {
     ).toMatchObject({ ok: false, reason: 'QUOTA_EXHAUSTED' });
   });
 
-  it('R-ADMIT-1: enforces SLOTS_EXHAUSTED (19 passes, 20 fails) before CASH', () => {
+  it('checks slots before cash', () => {
     expect(
       checkAdmission(makeMetrics({ activeContracts: 19 }), 486, DEFAULT_CONFIG),
     ).toEqual({ ok: true });
@@ -425,10 +419,9 @@ describe('checkAdmission (R-ADMIT-1, R-ENTRY-1)', () => {
     ).toMatchObject({ ok: false, reason: 'SLOTS_EXHAUSTED' });
   });
 
-  it('R-ADMIT-1: enforces CASH, DAILY_SPEND, TOTAL_EXPOSURE, GAME_EXPOSURE at equality and +1c in order', () => {
+  it('cash, spend and exposure pass at equality and fail 1c above', () => {
     const r = 486;
 
-    // CASH: equality passes, +1 fails (beats DAILY_SPEND)
     expect(
       checkAdmission(makeMetrics({ freeCashCents: r }), r, DEFAULT_CONFIG),
     ).toEqual({ ok: true });
@@ -440,7 +433,6 @@ describe('checkAdmission (R-ADMIT-1, R-ENTRY-1)', () => {
       ),
     ).toMatchObject({ ok: false, reason: 'CASH' });
 
-    // DAILY_SPEND: equality passes, +1 fails (beats TOTAL_EXPOSURE)
     expect(
       checkAdmission(
         makeMetrics({ grossBuySpendTodayCents: 49_000, pendingBuyReservationCents: 514 }),
@@ -460,7 +452,6 @@ describe('checkAdmission (R-ADMIT-1, R-ENTRY-1)', () => {
       ),
     ).toMatchObject({ ok: false, reason: 'DAILY_SPEND' });
 
-    // TOTAL_EXPOSURE: equality passes, +1 fails (beats GAME_EXPOSURE)
     expect(
       checkAdmission(
         makeMetrics({ totalExposureCents: 10_000 - r }),
@@ -476,7 +467,6 @@ describe('checkAdmission (R-ADMIT-1, R-ENTRY-1)', () => {
       ),
     ).toMatchObject({ ok: false, reason: 'TOTAL_EXPOSURE' });
 
-    // GAME_EXPOSURE: equality passes, +1 fails
     expect(
       checkAdmission(
         makeMetrics({ gameExposureCents: 1_000 - r }),
@@ -494,44 +484,44 @@ describe('checkAdmission (R-ADMIT-1, R-ENTRY-1)', () => {
   });
 });
 
-describe('stopTriggered (R-EXIT-1, R-EXIT-2)', () => {
-  it('R-EXIT-1, R-EXIT-2: triggers strictly when B(q) < B_entry(q), never on equality or thin depth >= q', () => {
+describe('stopTriggered', () => {
+  it('fires only when the current proceeds are lower', () => {
     const entry: Level[] = [[79, 6]];
 
-    // Equality -> false
+    // equal
     expect(stopTriggered([[79, 6]], entry, 6)).toBe(false);
-    // Drop -> true (468 < 474)
+    // 468 < 474
     expect(stopTriggered([[78, 6]], entry, 6)).toBe(true);
-    // Higher -> false (510 < 474 is false)
+    // 510 > 474
     expect(stopTriggered([[85, 6]], entry, 6)).toBe(false);
-    // Thin book: unfillable remainder is 0 -> true (237 < 474)
+    // unfillable part counts as 0: 237 < 474
     expect(stopTriggered([[79, 3]], entry, 6)).toBe(true);
-    // Empty current book -> true (0 < 474)
+    // 0 < 474
     expect(stopTriggered([], entry, 6)).toBe(true);
-    // Zero owned qty -> false (0 < 0 is false)
+    // nothing owned: 0 < 0 is false
     expect(stopTriggered([], entry, 0)).toBe(false);
   });
 
-  it('R-EXIT-1, R-EXIT-2: compares multi-level unsorted books accurately', () => {
+  it('compares multi-level books', () => {
     // entry: 2@80 + 4@79 = 476
     const entry: Level[] = [
       [79, 4],
       [80, 2],
     ];
 
-    // 2@82 + 4@78 = 164 + 312 = 476 (equality across different levels -> false)
+    // 2@82 + 4@78 = 476, equal across different levels
     expect(stopTriggered([[78, 4], [82, 2]], entry, 6)).toBe(false);
-    // 1@80 + 5@79 = 80 + 395 = 475 < 476 -> true
+    // 1@80 + 5@79 = 475
     expect(stopTriggered([[80, 1], [79, 5]], entry, 6)).toBe(true);
-    // 2@81 + 4@78 = 162 + 312 = 474 < 476 -> true
+    // 2@81 + 4@78 = 474
     expect(stopTriggered([[81, 2], [78, 4]], entry, 6)).toBe(true);
-    // 2@81 + 4@79 = 162 + 316 = 478 >= 476 -> false
+    // 2@81 + 4@79 = 478
     expect(stopTriggered([[81, 2], [79, 4]], entry, 6)).toBe(false);
   });
 });
 
-describe('dailyLoss and isLossHalt (R-LOSS-1, R-LOSS-2)', () => {
-  it('R-LOSS-1, R-LOSS-2: evaluates E0 + F - C - L, handles null L, clamps negative to 0, halts at >= 2500', () => {
+describe('dailyLoss', () => {
+  it('computes E0 + F - C - L and halts at 2500c', () => {
     const haltLoss = dailyLoss({
       openingEquityCents: 50_000,
       externalFlowsCents: 0,
@@ -550,11 +540,9 @@ describe('dailyLoss and isLossHalt (R-LOSS-1, R-LOSS-2)', () => {
     expect(safeLoss).toBe(2_400);
     expect(isLossHalt(safeLoss, DEFAULT_CONFIG)).toBe(false);
 
-    // One-cent below halt boundary
     expect(isLossHalt(2_499, DEFAULT_CONFIG)).toBe(false);
     expect(isLossHalt(2_500, DEFAULT_CONFIG)).toBe(true);
 
-    // Allocation flow F does not hide loss
     const flowLoss = dailyLoss({
       openingEquityCents: 50_000,
       externalFlowsCents: 10_000,
@@ -564,7 +552,6 @@ describe('dailyLoss and isLossHalt (R-LOSS-1, R-LOSS-2)', () => {
     expect(flowLoss).toBe(2_500);
     expect(isLossHalt(flowLoss, DEFAULT_CONFIG)).toBe(true);
 
-    // L = null -> null, never halts
     const unknownLoss = dailyLoss({
       openingEquityCents: 50_000,
       externalFlowsCents: 0,
@@ -574,7 +561,6 @@ describe('dailyLoss and isLossHalt (R-LOSS-1, R-LOSS-2)', () => {
     expect(unknownLoss).toBeNull();
     expect(isLossHalt(unknownLoss, DEFAULT_CONFIG)).toBe(false);
 
-    // Negative result clamps to 0
     const profitLoss = dailyLoss({
       openingEquityCents: 50_000,
       externalFlowsCents: 0,

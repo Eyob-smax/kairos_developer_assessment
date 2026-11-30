@@ -81,7 +81,7 @@ export function App() {
           <h1>Kairos Safe Trading Simulation</h1>
           <p className="subtitle">
             Read-only status panel
-            {state.kind !== 'loading' ? ` — Source: ${state.source}` : ''}
+            {state.kind !== 'loading' ? ` (source: ${state.source})` : ''}
           </p>
         </div>
         <label className="file-picker">
@@ -93,16 +93,16 @@ export function App() {
       {state.kind === 'loading' && (
         <div className="panel">
           <div className="sim-banner" role="note">
-            SIMULATION — no real trading
+            Simulation only. No real trading.
           </div>
-          <p className="status-box">Loading ./snapshot.json…</p>
+          <p className="status-box">Loading snapshot.json...</p>
         </div>
       )}
 
       {state.kind === 'error' && (
         <div className="panel">
           <div className="sim-banner" role="note">
-            SIMULATION — no real trading
+            Simulation only. No real trading.
           </div>
           <div className="error-box" role="alert">
             <strong>Snapshot load error:</strong> {state.message}

@@ -1,4 +1,3 @@
-// Full engine state serialization, validation, and atomic persistence (SPEC §8 R-PERS-1..3).
 import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { EngineState, Venue } from './engine.js';
@@ -202,12 +201,10 @@ function assertVenue(raw: unknown, name: string): asserts raw is Venue {
   }
 }
 
-/** R-PERS-1: serialize full EngineState as pretty JSON. */
 export function saveState(state: EngineState): string {
   return `${JSON.stringify(state, null, 2)}\n`;
 }
 
-/** R-PERS-1, R-PERS-2: validate structure, restore state, force recoveryHold, and audit STATE_LOADED at nowMs. */
 export function loadState(json: string, nowMs: Ms): EngineState {
   assertInt(nowMs, 'nowMs');
 
@@ -272,7 +269,6 @@ export function loadState(json: string, nowMs: Ms): EngineState {
   return restored;
 }
 
-/** R-PERS-1: atomic write via temp file in the same directory + rename. */
 export function saveStateToFile(filePath: string, state: EngineState): void {
   const dir = dirname(filePath);
   mkdirSync(dir, { recursive: true });
@@ -284,7 +280,7 @@ export function saveStateToFile(filePath: string, state: EngineState): void {
     try {
       unlinkSync(tmpPath);
     } catch {
-      // Ignore cleanup errors if temp file was never created.
+      // the temp file may never have been created
     }
     throw err;
   }

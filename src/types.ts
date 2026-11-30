@@ -1,15 +1,9 @@
-// Shared domain types. See SPEC.md for the rules (R-* ids) these types serve.
-// All money is integer cents, all quantities whole contracts, all times epoch ms (UTC).
+// Money is integer cents, quantities whole contracts, times epoch ms (UTC).
 
 export type Cents = number;
 export type Ms = number;
 
-/** [priceCents, qty] — the brief's book level shape. */
 export type Level = readonly [price: Cents, qty: number];
-
-// ---------------------------------------------------------------------------
-// Input events (SPEC §9)
-// ---------------------------------------------------------------------------
 
 export interface TradeEvent {
   type: 'TRADE';
@@ -27,7 +21,6 @@ export interface BookEvent {
   id: string;
   ticker: string;
   gameId: string;
-  /** Per-ticker book stream sequence (R-ORDER-3). */
   seq: number;
   executedAtMs: Ms;
   receivedAtMs: Ms;
@@ -66,12 +59,11 @@ export type OperatorActionKind = 'PAUSE' | 'STOP' | 'RESUME' | 'SET_MODE';
 export interface OperatorEvent {
   type: 'OPERATOR';
   action: OperatorActionKind;
-  /** Only for SET_MODE. */
   mode?: Mode;
   receivedAtMs: Ms;
 }
 
-/** Supplies L, the conservative net liquidation value (R-LOSS-1). */
+// supplies L for the loss rule
 export interface ValuationEvent {
   type: 'VALUATION';
   id: string;
@@ -79,7 +71,7 @@ export interface ValuationEvent {
   receivedAtMs: Ms;
 }
 
-/** External net allocated flow F; also changes cash (R-LED-12). */
+// external flow F; also adds to cash
 export interface AllocationEvent {
   type: 'ALLOCATION';
   id: string;
@@ -95,10 +87,6 @@ export type EngineEvent =
   | OperatorEvent
   | ValuationEvent
   | AllocationEvent;
-
-// ---------------------------------------------------------------------------
-// Output commands (SPEC §9)
-// ---------------------------------------------------------------------------
 
 export type CommandTarget = 'PRODUCTION' | 'DEMO';
 
@@ -125,10 +113,6 @@ export interface CancelOrderCommand {
 
 export type Command = PlaceOrderCommand | CancelOrderCommand;
 
-// ---------------------------------------------------------------------------
-// Configuration (SPEC §1)
-// ---------------------------------------------------------------------------
-
 export interface Config {
   openingCashCents: Cents;
   openingEquityCents: Cents;
@@ -149,23 +133,16 @@ export interface Config {
   exitRetryDelayMs: Ms;
 }
 
-// ---------------------------------------------------------------------------
-// Signal (SPEC §3) — src/signal.ts
-// ---------------------------------------------------------------------------
-
 export type TradeRejectReason = 'FUTURE' | 'STALE' | 'DUPLICATE' | 'OUT_OF_ORDER' | 'INVALID_PRICE';
 
 export interface SignalState {
   ticker: string;
   lastSeq: number | null;
   lastExecutedAtMs: Ms | null;
-  /** Price of the last accepted trade (used for "from below 80" detection). */
   lastPriceCents: Cents | null;
-  /** Ids of accepted trades, for duplicate detection. */
   seenTradeIds: string[];
-  /** Arm expiry (inclusive); null when not armed. */
+  // inclusive; null when not armed
   armedUntilMs: Ms | null;
-  /** Trades executed before this are inside cooldown; null when none. */
   cooldownUntilMs: Ms | null;
 }
 
@@ -178,13 +155,8 @@ export type SignalDecision =
 
 export interface SignalContext {
   nowMs: Ms;
-  /** True when the ticker has an active intent/position (R-SIG-2). */
   contractActive: boolean;
 }
-
-// ---------------------------------------------------------------------------
-// Risk / sizing (SPEC §4, §6, §7) — src/risk.ts
-// ---------------------------------------------------------------------------
 
 export type Freshness = 'FRESH' | 'STALE' | 'FUTURE';
 
@@ -210,7 +182,6 @@ export type SkipReason =
 
 export type CapitalLimit = 'MAX_BUY_DEBIT' | 'FREE_CASH' | 'DAILY_SPEND' | 'TOTAL_EXPOSURE' | 'GAME_EXPOSURE';
 
-/** Plain numbers the risk module needs; produced by ledger.metrics(). */
 export interface LedgerMetrics {
   cashCents: Cents;
   reservedCents: Cents;
@@ -218,12 +189,10 @@ export interface LedgerMetrics {
   grossBuySpendTodayCents: Cents;
   pendingBuyReservationCents: Cents;
   totalExposureCents: Cents;
-  /** Exposure of the gameId being evaluated, aggregated across its tickers. */
   gameExposureCents: Cents;
   filledBuysToday: number;
   pendingEntrySlots: number;
   activeContracts: number;
-  /** Whether the ticker being evaluated is active. */
   contractActive: boolean;
 }
 
@@ -231,7 +200,6 @@ export interface EntryPlan {
   qty: number;
   limitPriceCents: Cents;
   reservationCents: Cents;
-  /** B_entry(qty) from the pre-submission book's YES bids. */
   bEntryCents: Cents;
   capitalQty: number;
   eligibleAskDepth: number;
@@ -243,10 +211,6 @@ export type PlanResult =
   | { ok: false; reason: SkipReason; detail: string };
 
 export type AdmissionResult = { ok: true } | { ok: false; reason: SkipReason; detail: string };
-
-// ---------------------------------------------------------------------------
-// Ledger (SPEC §5, §6) — src/ledger.ts
-// ---------------------------------------------------------------------------
 
 export type OrderStatus = 'PENDING' | 'UNKNOWN' | 'TERMINAL';
 
@@ -266,15 +230,12 @@ export interface Order {
   qty: number;
   status: OrderStatus;
   filledQty: number;
-  /** Remaining reservation (BUY only; 0 for SELL). */
+  // BUY only
   reservationCents: Cents;
-  /** True once a positive fill counted it toward filledBuysToday (BUY only). */
   countedTowardQuota: boolean;
-  /** Set once a CANCEL_ORDER was emitted, to keep cancels idempotent. */
   cancelRequested: boolean;
   submittedAtMs: Ms;
   terminalAtMs: Ms | null;
-  /** BUY only: the fresh pre-submission book (R-ENTRY-3). */
   entryBook: BookSnapshot | null;
 }
 
@@ -291,16 +252,13 @@ export interface Position {
   ticker: string;
   gameId: string;
   ownedQty: number;
-  /** Remaining entry cost (R-LED-8). */
   entryCostCents: Cents;
-  /** Remaining entry fees (R-LED-8). */
   entryFeesCents: Cents;
   entryOrderId: string;
   entryBook: BookSnapshot;
   exitLatched: boolean;
   exitLatchedAtMs: Ms | null;
   exitState: ExitState;
-  /** Earliest time the next sell may be sent (R-EXIT-6); null = no constraint. */
   nextSellNotBeforeMs: Ms | null;
   realizedSellProceedsCents: Cents;
   sellFeesCents: Cents;
@@ -312,14 +270,13 @@ export interface LedgerState {
   openingEquityCents: Cents;
   cashCents: Cents;
   externalFlowsCents: Cents;
-  /** L; null when never supplied (R-LOSS-1). */
+  // L; null until a VALUATION arrives
   netLiquidationCents: Cents | null;
   filledBuysToday: number;
   grossBuySpendTodayCents: Cents;
   orders: Record<string, Order>;
   positions: Record<string, Position>;
   processedFillIds: string[];
-  /** Ids of applied ALLOCATION / VALUATION events, for idempotency (R-ORDER-5). */
   processedEventIds: string[];
 }
 
@@ -337,9 +294,7 @@ export type FillResult =
 export interface ApplyFillOutput {
   ledger: LedgerState;
   result: FillResult;
-  /** True when this fill made the order count toward filledBuysToday. */
   quotaCounted: boolean;
-  /** True when the position closed as a result (R-LED-11). */
   positionClosed: boolean;
 }
 
@@ -348,16 +303,10 @@ export type OutcomeResult = 'APPLIED' | 'ALREADY_TERMINAL' | 'UNKNOWN_ORDER';
 export interface ApplyOutcomeOutput {
   ledger: LedgerState;
   result: OutcomeResult;
-  /** Reservation released by this outcome (0 if none). */
   releasedCents: Cents;
-  /** True for a TERMINAL buy with zero total fill (R-SIG-8 cooldown trigger). */
   zeroFillBuy: boolean;
   positionClosed: boolean;
 }
-
-// ---------------------------------------------------------------------------
-// Engine, audit, snapshot (SPEC §7, §8, §11)
-// ---------------------------------------------------------------------------
 
 export type AuditKind =
   | 'EVENT_REJECTED'
@@ -408,15 +357,13 @@ export interface SnapshotPosition {
   ownedQty: number;
   entryCostCents: Cents;
   entryFeesCents: Cents;
-  /** G_entry(ownedQty): entry-book gross proceeds for the owned qty (R-EXIT-2). */
   stopReferenceTotalCents: Cents;
-  /** B_entry(q) = G_entry(q) / q, per contract; may be fractional (R-EXIT-1). */
+  // may be fractional
   stopReferencePerContractCents: number;
   exitLatched: boolean;
   exitState: ExitState;
 }
 
-/** The replay-exported, read-only UI input (SPEC §11). */
 export interface Snapshot {
   schemaVersion: 1;
   generatedAtMs: Ms;

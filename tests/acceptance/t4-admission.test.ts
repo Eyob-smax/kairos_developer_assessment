@@ -12,8 +12,8 @@ import {
   makeTrade,
 } from '../helpers.js';
 
-describe('T4: concurrent admission, quota, pending slots, total and per-game exposure caps', () => {
-  it('R-ADMIT-1, R-LED-3, R-LED-4: at 99 filled buys, concurrent crossings admit only 1 order; partial first fill sets filledBuysToday=100; later fill does not add', async () => {
+describe('T4 quota, exposure and concurrent requests', () => {
+  it('at 99 filled only one of two concurrent crossings gets through, and counts once', async () => {
     const submitStarted = deferred<void>();
     const releaseSubmit = deferred<void>();
     const submittedOrderIds: string[] = [];
@@ -37,13 +37,12 @@ describe('T4: concurrent admission, quota, pending slots, total and per-game exp
     await h.dispatch(makeTrade({ ticker: 'TA', gameId: 'GA', seq: 1, priceCents: 79, executedAtMs: BASE_TIME_MS }));
     await h.dispatch(makeTrade({ ticker: 'TB', gameId: 'GB', seq: 1, priceCents: 79, executedAtMs: BASE_TIME_MS }));
 
-    // Fire two crossings concurrently without awaiting the first
     h.clock.set(BASE_TIME_MS + 100);
     const p1 = h.engine.handle(makeTrade({ ticker: 'TA', gameId: 'GA', seq: 2, priceCents: 80, executedAtMs: BASE_TIME_MS + 100 }));
     const p2 = h.engine.handle(makeTrade({ ticker: 'TB', gameId: 'GB', seq: 2, priceCents: 80, executedAtMs: BASE_TIME_MS + 100 }));
 
     await submitStarted.promise;
-    // While p1 is suspended inside adapter.submit, p2 has not entered critical section yet
+    // p1 is parked inside adapter.submit, so p2 is still queued
     expect(submittedOrderIds).toEqual(['TA-B-1']);
     expect(h.engine.state().production.ledger.orders['TA-B-1']?.reservationCents).toBe(486);
     expect(h.engine.state().production.ledger.orders['TB-B-1']).toBeUndefined();
@@ -58,29 +57,24 @@ describe('T4: concurrent admission, quota, pending slots, total and per-game exp
     expect(submittedOrderIds).toEqual(['TA-B-1']);
     expect(Object.keys(h.engine.state().production.ledger.orders)).toEqual(['TA-B-1']);
 
-    // Partial first fill converts pending slot -> filledBuysToday = 100
     await h.dispatch(makeFill({ fillId: 'ta-f1', orderId: 'TA-B-1', side: 'BUY', qty: 2, priceCents: 80, executedAtMs: BASE_TIME_MS + 200 }));
     expect(h.engine.state().production.ledger.filledBuysToday).toBe(100);
     expect(h.engine.snapshot().quota).toEqual({ filledBuysToday: 100, pendingEntrySlots: 0, max: 100 });
 
-    // Second partial fill does NOT increment filledBuysToday again
     await h.dispatch(makeFill({ fillId: 'ta-f2', orderId: 'TA-B-1', side: 'BUY', qty: 4, priceCents: 80, executedAtMs: BASE_TIME_MS + 300 }));
     await h.dispatch(makeOutcome('TA-B-1', 'TERMINAL', BASE_TIME_MS + 400));
     expect(h.engine.state().production.ledger.filledBuysToday).toBe(100);
   });
 
-  it('R-LED-5, R-ADMIT-1: confirmed whole-order zero-fill releases quota slot so a following crossing admits; at 100 buys protective exit still sells', async () => {
+  it('a zero-fill terminal frees the slot and exits still work at 100 buys', async () => {
     const state = makeBaseState();
     state.production.ledger.filledBuysToday = 99;
 
     const h = createHarness({
       state,
       script: {
-        // TA-B-1 gets zero fill + TERMINAL
         'TA-B-1': { fills: [], outcome: 'TERMINAL' },
-        // TB-B-1 gets full fill + TERMINAL -> filledBuysToday = 100
         'TB-B-1': { fills: [{ qty: 6, priceCents: 80 }], outcome: 'TERMINAL' },
-        // Protective sell on TB at 100 buys still executes
         'TB-S-1': { fills: [{ qty: 6, priceCents: 76 }], outcome: 'TERMINAL' },
       },
     });
@@ -89,11 +83,9 @@ describe('T4: concurrent admission, quota, pending slots, total and per-game exp
     await h.dispatch(makeTrade({ ticker: 'TA', gameId: 'GA', seq: 1, priceCents: 79, executedAtMs: BASE_TIME_MS }));
     await h.dispatch(makeTrade({ ticker: 'TA', gameId: 'GA', seq: 2, priceCents: 80, executedAtMs: BASE_TIME_MS + 100 }));
 
-    // Slot released after zero-fill TERMINAL
     expect(h.engine.state().production.ledger.filledBuysToday).toBe(99);
     expect(h.engine.snapshot().quota.pendingEntrySlots).toBe(0);
 
-    // Following crossing on TB admits
     await h.dispatch(makeBook({ ticker: 'TB', gameId: 'GB', yesBids: [[79, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 200 }));
     await h.dispatch(makeTrade({ ticker: 'TB', gameId: 'GB', seq: 1, priceCents: 79, executedAtMs: BASE_TIME_MS + 200 }));
     const tbEntry = await h.dispatch(makeTrade({ ticker: 'TB', gameId: 'GB', seq: 2, priceCents: 80, executedAtMs: BASE_TIME_MS + 300 }));
@@ -101,7 +93,6 @@ describe('T4: concurrent admission, quota, pending slots, total and per-game exp
     expect(tbEntry.commands[0]).toMatchObject({ type: 'PLACE_ORDER', orderId: 'TB-B-1', side: 'BUY', qty: 6 });
     expect(h.engine.state().production.ledger.filledBuysToday).toBe(100);
 
-    // Protective latched exit on TB still sells even at 100 buys
     const exitRes = await h.dispatch(
       makeBook({ ticker: 'TB', gameId: 'GB', seq: 2, yesBids: [[78, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 400 }),
     );
@@ -110,9 +101,8 @@ describe('T4: concurrent admission, quota, pending slots, total and per-game exp
     expect(h.engine.state().production.ledger.positions['TB']).toBeUndefined();
   });
 
-  it('R-ADMIT-1, R-ADMIT-2, R-LED-9: enforces total and per-game exposure caps at equality and 1c above, including pending reservations and two tickers of the same game', async () => {
-    // 1) Total exposure cap = 10000c:
-    // Seed pending buy reservation of 10000 - 486 = 9514c on GX -> T_TOT admits qty=6 (486c, total=10000 exact equality)
+  it('total and per-game caps pass at equality and fail 1c above', async () => {
+    // 9514c (10000 - 486) already reserved, so qty 6 lands exactly on the cap
     const totalEqState = makeBaseState();
     totalEqState.production.ledger = reserveBuy(totalEqState.production.ledger, {
       orderId: 'SEED-TOT-1',
@@ -132,7 +122,7 @@ describe('T4: concurrent admission, quota, pending slots, total and per-game exp
     expect(totAdmit.commands[0]).toMatchObject({ qty: 6 });
     expect(hTotEq.engine.snapshot().exposure.totalCents).toBe(10_000);
 
-    // 1-contract equality (9919 + 81 = 10000) vs 1c above (9920 + 81 = 10001 -> fails)
+    // 9919 + 81 = 10000 passes; 9920 + 81 = 10001 fails
     const tot1State = makeBaseState();
     tot1State.production.ledger = reserveBuy(tot1State.production.ledger, {
       orderId: 'SEED-TOT-1',
@@ -170,8 +160,7 @@ describe('T4: concurrent admission, quota, pending slots, total and per-game exp
     expect(totOverRes.commands).toEqual([]);
     expect(totOverRes.audit.some((a) => a.kind === 'ENTRY_SKIPPED' && a.reason === 'INSUFFICIENT_CAPITAL')).toBe(true);
 
-    // 2) Per-game exposure cap = 1000c across two tickers of the same game (G-SHARED):
-    // Seed G-SHARED-A with pending buy reservation 514c (1000 - 486) -> G-SHARED-B admits qty=6 (486c, game=1000 exact)
+    // 514c (1000 - 486) reserved on the other ticker of the same game
     const gameEqState = makeBaseState();
     gameEqState.production.ledger = reserveBuy(gameEqState.production.ledger, {
       orderId: 'G-SHARED-A-B-1',
@@ -190,14 +179,13 @@ describe('T4: concurrent admission, quota, pending slots, total and per-game exp
     expect(gameEqRes.commands).toHaveLength(1);
     expect(gameEqRes.commands[0]).toMatchObject({ qty: 6 });
 
-    // A third ticker G-SHARED-C in the same game has 0c remaining -> skipped
     await hGameEq.dispatch(makeBook({ ticker: 'G-SHARED-C', gameId: 'G-SHARED', yesBids: [[79, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 200 }));
     await hGameEq.dispatch(makeTrade({ ticker: 'G-SHARED-C', gameId: 'G-SHARED', seq: 1, priceCents: 79, executedAtMs: BASE_TIME_MS + 200 }));
     const gameFullRes = await hGameEq.dispatch(makeTrade({ ticker: 'G-SHARED-C', gameId: 'G-SHARED', seq: 2, priceCents: 80, executedAtMs: BASE_TIME_MS + 300 }));
     expect(gameFullRes.commands).toEqual([]);
     expect(gameFullRes.audit.some((a) => a.kind === 'ENTRY_SKIPPED' && a.reason === 'INSUFFICIENT_CAPITAL')).toBe(true);
 
-    // Per-game 1-contract equality (919 + 81 = 1000) vs 1c above (920 + 81 = 1001 -> fails)
+    // 919 + 81 = 1000 passes; 920 + 81 = 1001 fails
     const game1State = makeBaseState();
     game1State.production.ledger = reserveBuy(game1State.production.ledger, {
       orderId: 'G1-A-B-1',

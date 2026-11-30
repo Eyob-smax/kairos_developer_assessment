@@ -12,7 +12,7 @@ function deferred<T = void>() {
 }
 
 describe('SerialQueue', () => {
-  it('R-ADMIT-1: runs interleaved un-awaited async tasks strictly one at a time in FIFO order', async () => {
+  it('runs tasks one at a time in order', async () => {
     const queue = new SerialQueue();
     const trace: string[] = [];
     let activeCount = 0;
@@ -52,11 +52,10 @@ describe('SerialQueue', () => {
       return 3;
     });
 
-    // Yield to let task 1 start
     await Promise.resolve();
     expect(trace).toEqual(['start-1']);
 
-    // Release in reverse order: task 2 and 3 still cannot start before task 1 finishes
+    // released in reverse, but 2 and 3 still wait for 1
     d3.resolve();
     d2.resolve();
     await Promise.resolve();
@@ -70,7 +69,7 @@ describe('SerialQueue', () => {
     expect(trace).toEqual(['start-1', 'end-1', 'start-2', 'end-2', 'start-3', 'end-3']);
   });
 
-  it('R-ADMIT-1: a rejecting or throwing task does not break subsequent queued tasks', async () => {
+  it('keeps going after a task fails', async () => {
     const queue = new SerialQueue();
     const trace: string[] = [];
 

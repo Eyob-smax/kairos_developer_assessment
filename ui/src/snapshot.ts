@@ -82,7 +82,6 @@ const AUDIT_KINDS = new Set<AuditKind>([
   'RECOVERY_RESUMED',
 ]);
 
-/** Formats integer cents as "$x.yy" (or "-$x.yy" for negative values) using integer math. */
 export function formatCents(cents: Cents): string {
   const sign = cents < 0 ? '-' : '';
   const abs = Math.abs(Math.trunc(cents));
@@ -91,12 +90,10 @@ export function formatCents(cents: Cents): string {
   return `${sign}$${dollars}.${String(rem).padStart(2, '0')}`;
 }
 
-/** Formats per-contract cents (fractional allowed) as "$x.yy". */
 export function formatPerContractCents(cents: number): string {
   return formatCents(Math.round(cents));
 }
 
-/** Formats epoch milliseconds as an ISO-8601 UTC timestamp. */
 export function formatUtcIso(ms: Ms): string {
   return new Date(ms).toISOString();
 }
@@ -277,7 +274,6 @@ function parseArray<T>(
   return out;
 }
 
-/** Runtime-validates a replay-exported Snapshot (SPEC §11, R-PERS-1). */
 export function parseSnapshot(input: unknown): ParseSnapshotResult {
   if (!isRecord(input)) {
     return fail('Expected snapshot to be a JSON object');

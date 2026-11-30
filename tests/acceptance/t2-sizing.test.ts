@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { BASE_TIME_MS, createHarness, makeAllocation, makeBook, makeTrade } from '../helpers.js';
 
-describe('T2: sizing, entryBook capture, depth guards, and frozen D/maxBuyDebit invariance', () => {
-  it('R-ENTRY-1..3, R-LED-2: D=$500 with YES 79x10 & NO 20x10 buys qty 6 @ 80, reservation 486, stores entryBook, snapshot B_entry(6)=474', async () => {
+describe('T2 fee-inclusive sizing and selling depth', () => {
+  it('buys 6 at 80c, reserves 486c and keeps the entry book', async () => {
     const entryBookEvent = makeBook({
       id: 'bk-entry',
       yesBids: [[79, 10]],
@@ -63,7 +63,7 @@ describe('T2: sizing, entryBook capture, depth guards, and frozen D/maxBuyDebit 
     ]);
   });
 
-  it('R-ENTRY-1: eligible ask with absent YES bids skips NO_YES_BIDS; insufficient qualifying YES depth skips INSUFFICIENT_SELL_DEPTH without shrinking q', async () => {
+  it('skips when YES depth is missing or too thin, without shrinking the order', async () => {
     const hNoBids = createHarness();
     await hNoBids.dispatch(makeBook({ ticker: 'T1', yesBids: [], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS }));
     await hNoBids.dispatch(makeTrade({ ticker: 'T1', seq: 1, priceCents: 79, executedAtMs: BASE_TIME_MS }));
@@ -71,7 +71,7 @@ describe('T2: sizing, entryBook capture, depth guards, and frozen D/maxBuyDebit 
     expect(resNoBids.commands).toEqual([]);
     expect(resNoBids.audit.some((a) => a.kind === 'ENTRY_SKIPPED' && a.reason === 'NO_YES_BIDS')).toBe(true);
 
-    // Best YES bid 79 -> threshold 77. Qualifying depth = 3 + 2 = 5 < q=6 (76x10 excluded). Never shrinks to 5.
+    // best bid 79 -> threshold 77; depth 3 + 2 = 5 < 6, the 76 level does not count
     const hThin = createHarness();
     await hThin.dispatch(
       makeBook({
@@ -95,7 +95,7 @@ describe('T2: sizing, entryBook capture, depth guards, and frozen D/maxBuyDebit 
     expect(hThin.adapter.submitted).toEqual([]);
   });
 
-  it('R-LED-12, R-ENTRY-1, R-LED-8: ALLOCATION deposit, profitable sale, and fee reconciliation never increase D or maxBuyDebit; next entry still sized from $500 (qty 6)', async () => {
+  it('deposits, sales and fees never raise D or the per-buy limit', async () => {
     const h = createHarness({
       script: {
         'T1-B-1': { fills: [{ qty: 6, priceCents: 75 }], outcome: 'TERMINAL' },
@@ -104,15 +104,14 @@ describe('T2: sizing, entryBook capture, depth guards, and frozen D/maxBuyDebit 
       },
     });
 
-    // Entry 1 on T1 at 75c (cost 450 + 6 fee = 456; reservation 486 -> 30c released on TERMINAL)
+    // cost 450 + 6 fee = 456, so 30c of the 486c reservation is released
     await h.dispatch(makeBook({ ticker: 'T1', gameId: 'G1', yesBids: [[79, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS }));
     await h.dispatch(makeTrade({ ticker: 'T1', gameId: 'G1', seq: 1, priceCents: 79, executedAtMs: BASE_TIME_MS }));
     await h.dispatch(makeTrade({ ticker: 'T1', gameId: 'G1', seq: 2, priceCents: 80, executedAtMs: BASE_TIME_MS + 100 }));
 
-    // Trigger exit on T1 via lower YES bid, then sell fills at 90c (fee 6 -> proceeds 540 - 6 = 534)
+    // proceeds 540 - 6 fee = 534
     await h.dispatch(makeBook({ ticker: 'T1', gameId: 'G1', seq: 2, yesBids: [[78, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 500 }));
 
-    // Large external allocation deposit (+$5000 = +500_000c)
     await h.dispatch(makeAllocation(500_000, BASE_TIME_MS + 1_000));
 
     const stateMid = h.engine.state();
@@ -121,7 +120,6 @@ describe('T2: sizing, entryBook capture, depth guards, and frozen D/maxBuyDebit 
     expect(stateMid.production.ledger.cashCents).toBe(50_000 - 456 + 534 + 500_000);
     expect(h.config.maxBuyDebitCents).toBe(500);
 
-    // Next entry on T2 with deep ask liquidity (20 contracts) must STILL be sized at qty 6 (from frozen $500 -> 500c cap)
     await h.dispatch(makeBook({ ticker: 'T2', gameId: 'G2', yesBids: [[79, 20]], noBids: [[20, 20]], executedAtMs: BASE_TIME_MS + 2_000 }));
     await h.dispatch(makeTrade({ ticker: 'T2', gameId: 'G2', seq: 1, priceCents: 79, executedAtMs: BASE_TIME_MS + 2_000 }));
     const entry2 = await h.dispatch(makeTrade({ ticker: 'T2', gameId: 'G2', seq: 2, priceCents: 80, executedAtMs: BASE_TIME_MS + 2_100 }));

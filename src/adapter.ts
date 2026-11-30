@@ -1,5 +1,3 @@
-// Local scripted exchange adapter (SPEC §10).
-// No network calls, no credentials, no timers or real sleeps.
 import type { Clock } from './clock.js';
 import type { Cents, Command, EngineEvent, OutcomeStatus } from './types.js';
 
@@ -31,7 +29,7 @@ export class ScriptedExchangeAdapter implements ExchangeAdapter {
 
   async submit(cmd: Command): Promise<void> {
     this.submitted.push(cmd);
-    // Yield once asynchronously without real timers (SPEC §10).
+    // stay async like a real adapter, without timers
     await Promise.resolve();
 
     if (cmd.type === 'CANCEL_ORDER') {

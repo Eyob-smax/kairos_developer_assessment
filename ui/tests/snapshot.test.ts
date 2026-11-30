@@ -3,8 +3,8 @@ import replaySnapshot from '../public/snapshot.json';
 import sampleSnapshot from './fixtures/snapshot.sample.json';
 import { formatCents, formatUtcIso, parseSnapshot } from '../src/snapshot.js';
 
-describe('formatCents (SPEC integer cents)', () => {
-  it('formats zero, single-digit, multi-digit, $500, and negative cents (SPEC integer-cents)', () => {
+describe('formatCents', () => {
+  it('formats cents as dollars', () => {
     expect(formatCents(0)).toBe('$0.00');
     expect(formatCents(5)).toBe('$0.05');
     expect(formatCents(486)).toBe('$4.86');
@@ -15,14 +15,14 @@ describe('formatCents (SPEC integer cents)', () => {
   });
 });
 
-describe('formatUtcIso (SPEC §11)', () => {
-  it('formats epoch ms as ISO-8601 UTC string (SPEC §11)', () => {
+describe('formatUtcIso', () => {
+  it('formats as ISO UTC', () => {
     expect(formatUtcIso(1796032262000)).toBe('2026-11-30T09:51:02.000Z');
   });
 });
 
-describe('parseSnapshot (SPEC §11, R-PERS-1, R-LOSS-1, R-EXIT-1, R-EXIT-2)', () => {
-  it('accepts the dedicated test fixture snapshot.sample.json and fractional stopReferencePerContractCents (SPEC §11, R-PERS-1, R-EXIT-1)', () => {
+describe('parseSnapshot', () => {
+  it('accepts the sample fixture', () => {
     const result = parseSnapshot(sampleSnapshot);
     expect(result.ok).toBe(true);
     if (result.ok) {
@@ -39,12 +39,12 @@ describe('parseSnapshot (SPEC §11, R-PERS-1, R-LOSS-1, R-EXIT-1, R-EXIT-2)', ()
     expect(parseSnapshot(fractional).ok).toBe(true);
   });
 
-  it('accepts the replay-generated public/snapshot.json (SPEC §11)', () => {
+  it('accepts the replay output', () => {
     const result = parseSnapshot(replaySnapshot);
     expect(result.ok).toBe(true);
   });
 
-  it('accepts null dailyLoss.lossCents and empty collections (R-LOSS-1, SPEC §11)', () => {
+  it('accepts a null loss and empty lists', () => {
     const clone = structuredClone(sampleSnapshot) as Record<string, unknown>;
     clone.dailyLoss = { lossCents: null, haltAtCents: 2500 };
     clone.positions = [];
@@ -59,14 +59,14 @@ describe('parseSnapshot (SPEC §11, R-PERS-1, R-LOSS-1, R-EXIT-1, R-EXIT-2)', ()
     }
   });
 
-  it('rejects non-object inputs (SPEC §11)', () => {
+  it('rejects non-objects', () => {
     for (const bad of [null, undefined, 'snapshot', 123, []]) {
       const result = parseSnapshot(bad);
       expect(result.ok).toBe(false);
     }
   });
 
-  it('rejects wrong or missing schemaVersion (R-PERS-1)', () => {
+  it('rejects a wrong schema version', () => {
     for (const badVersion of [0, 2, '1', null, undefined]) {
       const clone = { ...structuredClone(sampleSnapshot), schemaVersion: badVersion };
       const result = parseSnapshot(clone);
@@ -77,7 +77,7 @@ describe('parseSnapshot (SPEC §11, R-PERS-1, R-LOSS-1, R-EXIT-1, R-EXIT-2)', ()
     }
   });
 
-  it('rejects missing top-level and nested fields (SPEC §11)', () => {
+  it('rejects missing fields', () => {
     const topKeys = [
       'generatedAtMs',
       'mode',
@@ -109,7 +109,7 @@ describe('parseSnapshot (SPEC §11, R-PERS-1, R-LOSS-1, R-EXIT-1, R-EXIT-2)', ()
     }
   });
 
-  it('rejects wrong primitive types, floating-point money, and invalid enum values (SPEC integer-cents, R-MODE-1)', () => {
+  it('rejects wrong types and invalid enum values', () => {
     const floatCash = structuredClone(sampleSnapshot);
     floatCash.cash.cashCents = 491.94;
     expect(parseSnapshot(floatCash).ok).toBe(false);

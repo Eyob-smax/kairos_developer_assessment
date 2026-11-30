@@ -15,13 +15,12 @@ import {
   makeValuation,
 } from '../helpers.js';
 
-describe('T6: modes, operator actions, write isolation, and permanent loss halt', () => {
-  it('R-MODE-3, R-MODE-7: PAUSE from all five modes and repeated PAUSE in EXIT_ONLY emits no duplicate cancels', async () => {
+describe('T6 modes and loss halt', () => {
+  it('PAUSE from every mode, and repeated PAUSE does not resend cancels', async () => {
     const modes: Mode[] = ['LIVE', 'EXIT_ONLY', 'OFF', 'DEMO', 'STOPPING'];
 
     for (const startMode of modes) {
       const state = makeBaseState(undefined, BASE_TIME_MS, { mode: startMode });
-      // Seed an open production BUY order
       state.production.ledger = reserveBuy(state.production.ledger, {
         orderId: 'T1-B-1',
         ticker: 'T1',
@@ -41,27 +40,23 @@ describe('T6: modes, operator actions, write isolation, and permanent loss halt'
         expect(res1.commands).toEqual([
           { type: 'CANCEL_ORDER', commandId: 'cmd-1', target: 'PRODUCTION', orderId: 'T1-B-1', reason: 'PAUSE' },
         ]);
-        // Repeated PAUSE in EXIT_ONLY emits no duplicate cancels
         const res2 = await h.dispatch(makeOperator('PAUSE', BASE_TIME_MS + 200));
         expect(h.engine.state().mode).toBe('EXIT_ONLY');
         expect(res2.commands).toEqual([]);
       } else if (startMode === 'EXIT_ONLY') {
         expect(h.engine.state().mode).toBe('EXIT_ONLY');
-        // Uncancelled open BUY gets cancelled once; second PAUSE emits nothing
         expect(res1.commands).toHaveLength(1);
         expect(res1.commands[0]?.type).toBe('CANCEL_ORDER');
         const res2 = await h.dispatch(makeOperator('PAUSE', BASE_TIME_MS + 200));
         expect(res2.commands).toEqual([]);
       } else {
-        // OFF, DEMO, STOPPING unchanged and emit zero cancels
         expect(h.engine.state().mode).toBe(startMode);
         expect(res1.commands).toEqual([]);
       }
     }
   });
 
-  it('R-MODE-1, R-MODE-2, R-MODE-4, R-MODE-6: OFF and DEMO emit zero PRODUCTION commands; STOPPING emits only CANCEL_ORDER for existing orders', async () => {
-    // OFF: no production commands (even with latched position or STOP/PAUSE)
+  it('OFF and DEMO never write to production; STOPPING only cancels', async () => {
     const offState = makeBaseState(undefined, BASE_TIME_MS, { mode: 'LIVE' });
     const hOff = createHarness({
       state: offState,
@@ -73,7 +68,6 @@ describe('T6: modes, operator actions, write isolation, and permanent loss halt'
     await hOff.dispatch(makeOperator('SET_MODE', BASE_TIME_MS + 200, 'OFF'));
     const offCmdsBefore = hOff.engine.commandLog().length;
 
-    // Book that triggers stop -> latched, but sell is suppressed in OFF
     const offStopBook = await hOff.dispatch(makeBook({ id: 'bk-stop', seq: 2, yesBids: [[77, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 300 }));
     expect(offStopBook.commands).toEqual([]);
     expect(offStopBook.audit.some((a) => a.kind === 'COMMAND_SUPPRESSED')).toBe(true);
@@ -81,7 +75,6 @@ describe('T6: modes, operator actions, write isolation, and permanent loss halt'
     await hOff.dispatch(makeOperator('STOP', BASE_TIME_MS + 500));
     expect(hOff.engine.commandLog()).toHaveLength(offCmdsBefore);
 
-    // DEMO: isolated ledger + DEMO- prefixed ids, zero PRODUCTION commands, DEMO->LIVE rejected
     const hDemo = createHarness({
       script: {
         'DEMO-T1-B-1': { fills: [{ qty: 6, priceCents: 80 }], outcome: 'TERMINAL' },
@@ -126,12 +119,10 @@ describe('T6: modes, operator actions, write isolation, and permanent loss halt'
       },
     ]);
     expect(hDemo.engine.state().demo.ledger.positions['T1']).toBeUndefined();
-    // Production ledger untouched, zero PRODUCTION commands ever emitted
     expect(hDemo.engine.state().production.ledger.cashCents).toBe(50_000);
     expect(hDemo.engine.state().production.ledger.filledBuysToday).toBe(0);
     expect(hDemo.engine.commandLog().every((c) => c.target === 'DEMO')).toBe(true);
 
-    // STOPPING: emits CANCEL_ORDER for existing open production orders only, never buys or sells
     const hStop = createHarness({
       script: {
         'T1-B-1': { fills: [{ qty: 6, priceCents: 80 }], outcome: 'TERMINAL' },
@@ -140,7 +131,6 @@ describe('T6: modes, operator actions, write isolation, and permanent loss halt'
     await hStop.dispatch(makeBook({ yesBids: [[79, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS }));
     await hStop.dispatch(makeTrade({ seq: 1, priceCents: 79, executedAtMs: BASE_TIME_MS }));
     await hStop.dispatch(makeTrade({ seq: 2, priceCents: 80, executedAtMs: BASE_TIME_MS + 100 }));
-    // Seed an open pending order on T2 so STOP has an existing order to cancel
     const s = hStop.engine.state();
     s.production.ledger = reserveBuy(s.production.ledger, {
       orderId: 'T2-B-1',
@@ -159,7 +149,6 @@ describe('T6: modes, operator actions, write isolation, and permanent loss halt'
       { type: 'CANCEL_ORDER', commandId: 'cmd-2', target: 'PRODUCTION', orderId: 'T2-B-1', reason: 'STOP' },
     ]);
 
-    // In STOPPING, latched stop does not sell and new crossing does not buy
     const stopBook = await hStop2.dispatch(makeBook({ id: 'bk-s', seq: 2, yesBids: [[70, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 300 }));
     expect(stopBook.commands).toEqual([]);
     expect(stopBook.audit.some((a) => a.kind === 'COMMAND_SUPPRESSED')).toBe(true);
@@ -171,8 +160,8 @@ describe('T6: modes, operator actions, write isolation, and permanent loss halt'
     expect(stopBuy.audit.some((a) => a.kind === 'ENTRY_SKIPPED' && a.reason === 'MODE_BLOCKS_BUYS')).toBe(true);
   });
 
-  it('R-LOSS-1..3, R-MODE-5, R-MODE-6: E0=$500, F=$0, C=$400: L=$75 halts (equality) & L=$76 does not; blocks buys, keeps latched exits selling, ignores untriggered positions, survives save/load/RESUME, and $100 ALLOCATION does not hide loss', async () => {
-    // 1) L = $76 (7600c) -> loss = 50000 - 40000 - 7600 = 2400 < 2500 -> NO halt
+  it('halts at a $25 loss but not $24, and the halt holds through restarts and deposits', async () => {
+    // L = $76: loss = 50000 - 40000 - 7600 = 2400 < 2500, no halt
     const safeState = makeBaseState();
     safeState.production.ledger.cashCents = 40_000;
     const hSafe = createHarness({ state: safeState });
@@ -182,10 +171,8 @@ describe('T6: modes, operator actions, write isolation, and permanent loss halt'
     expect(val76.audit.some((a) => a.kind === 'LOSS_EVALUATED')).toBe(true);
     expect(hSafe.engine.snapshot().dailyLoss).toEqual({ lossCents: 2_400, haltAtCents: 2_500 });
 
-    // 2) L = $75 (7500c) -> loss = 2500 >= 2500 -> HALT (LIVE -> EXIT_ONLY)
-    // Include one untriggered position (T1), one latched position (T2), and one open BUY (T3)
+    // L = $75: loss = 2500, halts
     const haltState = makeBaseState();
-    // Build T1 (untriggered) and T2 (latched) via realistic ledger reserve/fill/outcome
     const hSetup = createHarness({
       script: {
         'T1-B-1': { fills: [{ qty: 6, priceCents: 80 }], outcome: 'TERMINAL' },
@@ -201,12 +188,11 @@ describe('T6: modes, operator actions, write isolation, and permanent loss halt'
     await hSetup.dispatch(makeTrade({ ticker: 'T2', gameId: 'G2', seq: 1, priceCents: 79, executedAtMs: BASE_TIME_MS + 100 }));
     await hSetup.dispatch(makeTrade({ ticker: 'T2', gameId: 'G2', seq: 2, priceCents: 80, executedAtMs: BASE_TIME_MS + 150 }));
 
-    // Open unscripted PENDING buy on T3
     await hSetup.dispatch(makeBook({ ticker: 'T3', gameId: 'G3', yesBids: [[79, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 200 }));
     await hSetup.dispatch(makeTrade({ ticker: 'T3', gameId: 'G3', seq: 1, priceCents: 79, executedAtMs: BASE_TIME_MS + 200 }));
     await hSetup.dispatch(makeTrade({ ticker: 'T3', gameId: 'G3', seq: 2, priceCents: 80, executedAtMs: BASE_TIME_MS + 250 }));
 
-    // Adjust cash to $400 (40000c) for exact brief check
+    // C = $400, as in the brief
     const seeded = hSetup.engine.state();
     seeded.production.ledger.cashCents = 40_000;
     const hHalt = createHarness({
@@ -221,18 +207,15 @@ describe('T6: modes, operator actions, write isolation, and permanent loss halt'
     expect(hHalt.engine.state().riskHalted).toBe(true);
     expect(hHalt.engine.state().mode).toBe('EXIT_ONLY');
     expect(val75.audit.some((a) => a.kind === 'RISK_HALTED')).toBe(true);
-    // Open BUY on T3 cancelled when entering EXIT_ONLY
     expect(val75.commands).toEqual([
       { type: 'CANCEL_ORDER', commandId: 'cmd-4', target: 'PRODUCTION', orderId: 'T3-B-1', reason: 'RISK_HALTED' },
     ]);
     await hHalt.dispatch(makeOutcome('T3-B-1', 'TERMINAL', BASE_TIME_MS + 350));
 
-    // Untriggered position T1 at fresh YES 79 book is NOT sold
     const t1Hold = await hHalt.dispatch(makeBook({ ticker: 'T1', gameId: 'G1', seq: 2, yesBids: [[79, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 400 }));
     expect(t1Hold.commands).toEqual([]);
     expect(hHalt.engine.state().production.ledger.positions['T1']?.ownedQty).toBe(6);
 
-    // Latched stop on T2 DOES sell in EXIT_ONLY despite riskHalted
     const t2Sell = await hHalt.dispatch(makeBook({ ticker: 'T2', gameId: 'G2', seq: 2, yesBids: [[77, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 500 }));
     expect(t2Sell.commands).toEqual([
       {
@@ -250,7 +233,6 @@ describe('T6: modes, operator actions, write isolation, and permanent loss halt'
     ]);
     expect(hHalt.engine.state().production.ledger.positions['T2']).toBeUndefined();
 
-    // Save -> Load -> RESUME: riskHalted survives, EXIT_ONLY stays EXIT_ONLY, SET_MODE LIVE rejected
     const hHalt2 = createHarness({ startMs: BASE_TIME_MS + 600, state: loadState(saveState(hHalt.engine.state()), BASE_TIME_MS + 600) });
     await hHalt2.dispatch(makeOperator('RESUME', BASE_TIME_MS + 600));
     expect(hHalt2.engine.state().riskHalted).toBe(true);
@@ -259,7 +241,6 @@ describe('T6: modes, operator actions, write isolation, and permanent loss halt'
     const setLive = await hHalt2.dispatch(makeOperator('SET_MODE', BASE_TIME_MS + 650, 'LIVE'));
     expect(setLive.audit.some((a) => a.kind === 'OPERATOR_REJECTED' && a.reason === 'RISK_HALTED')).toBe(true);
 
-    // Even if mode were EXIT_ONLY or forced check, RISK_HALTED blocks new buys (test direct riskHalted flag while LIVE)
     const haltedBuyState = makeBaseState(undefined, BASE_TIME_MS, { mode: 'LIVE', riskHalted: true });
     const hHaltedBuy = createHarness({ state: haltedBuyState });
     await hHaltedBuy.dispatch(makeBook({ ticker: 'T4', gameId: 'G4', yesBids: [[79, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS }));
@@ -268,7 +249,6 @@ describe('T6: modes, operator actions, write isolation, and permanent loss halt'
     expect(skipped.commands).toEqual([]);
     expect(skipped.audit.some((a) => a.kind === 'ENTRY_SKIPPED' && a.reason === 'RISK_HALTED')).toBe(true);
 
-    // 3) $100 ALLOCATION (+10000c) with matching cash increase (C = 40000 -> 50000) does not hide loss (still halts at L=$75)
     const allocState = makeBaseState();
     allocState.production.ledger.cashCents = 40_000;
     const hAlloc = createHarness({ state: allocState });
@@ -280,7 +260,6 @@ describe('T6: modes, operator actions, write isolation, and permanent loss halt'
     expect(hAlloc.engine.state().mode).toBe('EXIT_ONLY');
     expect(hAlloc.engine.snapshot().dailyLoss.lossCents).toBe(2_500);
 
-    // 4) OFF, DEMO, STOPPING keep their mode when loss halts and gain no write permission
     for (const keptMode of ['OFF', 'DEMO', 'STOPPING'] as const) {
       const mState = makeBaseState(undefined, BASE_TIME_MS, { mode: keptMode });
       mState.production.ledger.cashCents = 40_000;
@@ -292,7 +271,7 @@ describe('T6: modes, operator actions, write isolation, and permanent loss halt'
     }
   });
 
-  it('R-MODE-6a: while riskHalted, SET_MODE from OFF or STOPPING to EXIT_ONLY/LIVE/STOPPING is rejected RISK_HALTED; OFF and same-mode no-op are allowed', async () => {
+  it('a halted engine cannot regain write access through SET_MODE', async () => {
     for (const startMode of ['OFF', 'STOPPING'] as const) {
       const state = makeBaseState(undefined, BASE_TIME_MS, { mode: startMode, riskHalted: true });
       const h = createHarness({ state });
@@ -303,13 +282,11 @@ describe('T6: modes, operator actions, write isolation, and permanent loss halt'
         expect(h.engine.state().mode).toBe(startMode);
       }
 
-      // Same-mode SET_MODE is a no-op (not rejected)
       const noopRes = await h.dispatch(makeOperator('SET_MODE', BASE_TIME_MS + 20, startMode));
       expect(noopRes.audit.some((a) => a.kind === 'OPERATOR_REJECTED')).toBe(false);
       expect(h.engine.state().mode).toBe(startMode);
     }
 
-    // From STOPPING (halted), SET_MODE OFF is allowed; from OFF (halted), SET_MODE STOPPING is rejected
     const hStop = createHarness({ state: makeBaseState(undefined, BASE_TIME_MS, { mode: 'STOPPING', riskHalted: true }) });
     const toOff = await hStop.dispatch(makeOperator('SET_MODE', BASE_TIME_MS + 30, 'OFF'));
     expect(toOff.audit.some((a) => a.kind === 'MODE_CHANGED')).toBe(true);

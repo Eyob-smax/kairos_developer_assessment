@@ -18,8 +18,8 @@ function makePlaceCmd(orderId: string, side: 'BUY' | 'SELL' = 'BUY', qty = 6): P
   };
 }
 
-describe('ScriptedExchangeAdapter (SPEC §10)', () => {
-  it('R-LED-2 / SPEC §10: submit yields once, records command, and queues scripted fills (fee = qty * 1c) then outcome', async () => {
+describe('ScriptedExchangeAdapter', () => {
+  it('records the command and queues scripted fills and outcome', async () => {
     const clock = new ManualClock(1_000_000);
     const adapter = new ScriptedExchangeAdapter(
       {
@@ -36,7 +36,6 @@ describe('ScriptedExchangeAdapter (SPEC §10)', () => {
 
     const cmd = makePlaceCmd('T1-B-1', 'BUY', 6);
     const promise = adapter.submit(cmd);
-    // submit yields once before queueing
     expect(adapter.drain()).toEqual([]);
 
     await promise;
@@ -71,11 +70,10 @@ describe('ScriptedExchangeAdapter (SPEC §10)', () => {
         receivedAtMs: 1_000_000,
       },
     ]);
-    // Second drain is empty
     expect(adapter.drain()).toEqual([]);
   });
 
-  it('SPEC §10: supports UNKNOWN outcome, outcome=null, unscripted pending orders, rejection, and CANCEL_ORDER', async () => {
+  it('handles UNKNOWN, no outcome, unscripted orders, rejection and cancels', async () => {
     const clock = new ManualClock(2_000_000);
     const adapter = new ScriptedExchangeAdapter(
       {
@@ -107,16 +105,13 @@ describe('ScriptedExchangeAdapter (SPEC §10)', () => {
       },
     ]);
 
-    // outcome null & unscripted leave order PENDING with no queued events
     await adapter.submit(makePlaceCmd('T1-B-2'));
     await adapter.submit(makePlaceCmd('T1-B-99'));
     expect(adapter.drain()).toEqual([]);
 
-    // reject throws and queues nothing
     await expect(adapter.submit(makePlaceCmd('T1-B-3'))).rejects.toThrow();
     expect(adapter.drain()).toEqual([]);
 
-    // CANCEL_ORDER is only recorded
     const cancel: CancelOrderCommand = {
       type: 'CANCEL_ORDER',
       commandId: 'cmd-cancel',

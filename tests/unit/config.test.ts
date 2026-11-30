@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_CONFIG } from '../../src/config.js';
 import { ManualClock, utcDay } from '../../src/clock.js';
 
-describe('authoritative mock profile (SPEC §1)', () => {
+describe('config', () => {
   it('derives limits from D = E0 = $500', () => {
     expect(DEFAULT_CONFIG.maxBuyDebitCents).toBe(500);
     expect(DEFAULT_CONFIG.lossHaltCents).toBe(2500);

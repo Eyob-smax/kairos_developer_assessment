@@ -1,11 +1,9 @@
 import type { Ms } from './types.js';
 
-/** Injected time source. Engine logic never reads Date.now() directly. */
 export interface Clock {
   nowMs(): Ms;
 }
 
-/** Deterministic clock for tests and replay; no real sleeps. */
 export class ManualClock implements Clock {
   constructor(private current: Ms) {}
 
@@ -23,7 +21,6 @@ export class ManualClock implements Clock {
   }
 }
 
-/** UTC calendar day key, e.g. "2026-11-30". */
 export function utcDay(ms: Ms): string {
   return new Date(ms).toISOString().slice(0, 10);
 }

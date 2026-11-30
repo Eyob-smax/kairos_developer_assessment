@@ -19,12 +19,12 @@ function loadSample(): Snapshot {
   return parsed.snapshot;
 }
 
-describe('StatusPanel (SPEC §11, R-MODE-1, R-LED-1, R-LED-3, R-ENTRY-1, R-ENTRY-3, R-EXIT-2, R-LOSS-1)', () => {
-  it('renders simulation banner, mode, flags, cash, 6 / 100 quota, positions, stop reference, exit state, and entry-block reasons (R-MODE-1, R-LED-1, R-LED-3, R-ENTRY-1, R-ENTRY-3, R-EXIT-2)', () => {
+describe('StatusPanel', () => {
+  it('shows mode, cash, quota, positions and entry blocks', () => {
     const snapshot = loadSample();
     render(<StatusPanel snapshot={snapshot} />);
 
-    expect(screen.getByText('SIMULATION — no real trading')).toBeTruthy();
+    expect(screen.getByText('Simulation only. No real trading.')).toBeTruthy();
 
     const summary = within(screen.getByRole('region', { name: 'Engine summary' }));
     expect(summary.getByText('LIVE')).toBeTruthy();
@@ -38,7 +38,6 @@ describe('StatusPanel (SPEC §11, R-MODE-1, R-LED-1, R-LED-3, R-ENTRY-1, R-ENTRY
     expect(summary.getByText('$1.20')).toBeTruthy();
     expect(summary.getByText('$25.00')).toBeTruthy();
 
-    // Positions: ticker, game, held quantity, stop reference B_entry (per-contract & total), exit state, latched yes/no
     const positions = within(screen.getByRole('region', { name: /Positions/ }));
     expect(positions.getByText('KXNBA-LAL-YES')).toBeTruthy();
     expect(positions.getByText('GAME-LAL-BOS')).toBeTruthy();
@@ -56,13 +55,11 @@ describe('StatusPanel (SPEC §11, R-MODE-1, R-LED-1, R-LED-3, R-ENTRY-1, R-ENTRY
     expect(positions.getByText('BLOCKED_NO_BIDS')).toBeTruthy();
     expect(positions.getByText('yes')).toBeTruthy();
 
-    // Open orders
     const orders = within(screen.getByRole('region', { name: /Open Orders/ }));
     expect(orders.getByText('KXNBA-DEN-YES-B-1')).toBeTruthy();
     expect(orders.getByText('PENDING')).toBeTruthy();
     expect(orders.getByText('$4.86')).toBeTruthy();
 
-    // Entry-block reasons + detail + ISO UTC timestamp
     const blocks = within(screen.getByRole('region', { name: /Entry-Block Reasons/ }));
     expect(blocks.getByText('KXNBA-GSW-YES')).toBeTruthy();
     expect(blocks.getByText('ASK_ABOVE_CAP')).toBeTruthy();
@@ -72,7 +69,7 @@ describe('StatusPanel (SPEC §11, R-MODE-1, R-LED-1, R-LED-3, R-ENTRY-1, R-ENTRY
     expect(blocks.getByText('latched exit has no YES bids')).toBeTruthy();
   });
 
-  it('renders "not evaluated" when dailyLoss.lossCents is null and shows active halt/hold flags (R-LOSS-1, R-LOSS-2, R-PERS-2)', () => {
+  it('shows "not evaluated" for an unknown loss and the halt flags', () => {
     const base = loadSample();
     const snapshot: Snapshot = {
       ...base,
@@ -91,7 +88,7 @@ describe('StatusPanel (SPEC §11, R-MODE-1, R-LED-1, R-LED-3, R-ENTRY-1, R-ENTRY
     expect(screen.getByText('$25.00')).toBeTruthy();
   });
 
-  it('shows at most the last 20 recentAudit entries (SPEC §11)', () => {
+  it('shows the last 20 audit entries', () => {
     const base = loadSample();
     const manyAudit = Array.from({ length: 25 }, (_, i) => ({
       seq: i + 1,
@@ -111,8 +108,8 @@ describe('StatusPanel (SPEC §11, R-MODE-1, R-LED-1, R-LED-3, R-ENTRY-1, R-ENTRY
   });
 });
 
-describe('App snapshot loading and error handling (SPEC §11, R-PERS-1)', () => {
-  it('renders clear error message when initial snapshot fetch has invalid schema (SPEC §11, R-PERS-1)', async () => {
+describe('App', () => {
+  it('shows an error for an invalid snapshot', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue({
@@ -125,10 +122,10 @@ describe('App snapshot loading and error handling (SPEC §11, R-PERS-1)', () => 
 
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('Unsupported schemaVersion');
-    expect(screen.getByText('SIMULATION — no real trading')).toBeTruthy();
+    expect(screen.getByText('Simulation only. No real trading.')).toBeTruthy();
   });
 
-  it('loads a valid snapshot via file input without control buttons (SPEC §11)', async () => {
+  it('loads a snapshot from the file picker and has no control buttons', async () => {
     const sample = loadSample();
     vi.stubGlobal(
       'fetch',
@@ -143,7 +140,6 @@ describe('App snapshot loading and error handling (SPEC §11, R-PERS-1)', () => 
     const { container } = render(<App />);
     await screen.findByRole('alert');
 
-    // Verify no trading/control buttons exist
     expect(container.querySelectorAll('button')).toHaveLength(0);
 
     const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;

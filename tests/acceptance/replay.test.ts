@@ -6,8 +6,8 @@ import { loadFixtureFile, runReplay, type ReplayFixture } from '../../src/replay
 import type { Snapshot } from '../../src/types.js';
 import { parseSnapshot } from '../../ui/src/snapshot.js';
 
-describe('replay: fixtures/session.json deterministic execution (SPEC §11)', () => {
-  it('R-SIG-1..8, R-ENTRY-1..3, R-EXIT-1..6, R-MODE-3: runs fixtures/session.json deterministically and verifies snapshot.json and trace.json', async () => {
+describe('replay', () => {
+  it('replays the session fixture and produces the same output every run', async () => {
     const fixture = loadFixtureFile('fixtures/session.json');
     const dir1 = mkdtempSync(join(tmpdir(), 'kairos-replay-1-'));
     const dir2 = mkdtempSync(join(tmpdir(), 'kairos-replay-2-'));
@@ -23,7 +23,6 @@ describe('replay: fixtures/session.json deterministic execution (SPEC §11)', ()
       const state1Raw = readFileSync(join(dir1, 'state.json'), 'utf8');
       const state2Raw = readFileSync(join(dir2, 'state.json'), 'utf8');
 
-      // Deterministic: running twice produces byte-for-byte identical outputs
       expect(snap1Raw).toBe(snap2Raw);
       expect(trace1Raw).toBe(trace2Raw);
       expect(state1Raw).toBe(state2Raw);
@@ -46,7 +45,6 @@ describe('replay: fixtures/session.json deterministic execution (SPEC §11)', ()
         ]),
       );
 
-      // Verify key command sequence: LAL buy 6 @ 80, LAL sell 4 @ 75, LAL sell 2 @ 83, MIA buy 6 @ 80
       expect(trace.commands).toEqual([
         expect.objectContaining({ type: 'PLACE_ORDER', orderId: 'KXNBA-LAL-YES-B-1', side: 'BUY', qty: 6, limitPriceCents: 80 }),
         expect.objectContaining({ type: 'PLACE_ORDER', orderId: 'KXNBA-LAL-YES-S-1', side: 'SELL', qty: 4, limitPriceCents: 75 }),
@@ -54,7 +52,6 @@ describe('replay: fixtures/session.json deterministic execution (SPEC §11)', ()
         expect.objectContaining({ type: 'PLACE_ORDER', orderId: 'KXNBA-MIA-YES-B-1', side: 'BUY', qty: 6, limitPriceCents: 80 }),
       ]);
 
-      // Verify key audit events
       expect(trace.audit.some((a) => a.kind === 'EVENT_REJECTED' && a.ticker === 'KXNBA-LAL-YES' && a.reason === 'STALE')).toBe(true);
       expect(trace.audit.some((a) => a.kind === 'ARMED' && a.ticker === 'KXNBA-LAL-YES')).toBe(true);
       expect(trace.audit.some((a) => a.kind === 'STOP_TRIGGERED' && a.ticker === 'KXNBA-LAL-YES')).toBe(true);
@@ -63,7 +60,6 @@ describe('replay: fixtures/session.json deterministic execution (SPEC §11)', ()
       expect(trace.audit.some((a) => a.kind === 'ENTRY_SKIPPED' && a.ticker === 'KXNBA-GSW-YES' && a.reason === 'ASK_ABOVE_CAP')).toBe(true);
       expect(trace.audit.some((a) => a.kind === 'MODE_CHANGED' && a.reason === 'PAUSE')).toBe(true);
 
-      // Snapshot conforms to UI's strict runtime validator
       expect(parseSnapshot(snapshot)).toEqual({ ok: true, snapshot });
     } finally {
       rmSync(dir1, { recursive: true, force: true });
@@ -71,7 +67,7 @@ describe('replay: fixtures/session.json deterministic execution (SPEC §11)', ()
     }
   });
 
-  it('R-PERS-1, R-PERS-2: SAVE_AND_RELOAD pseudo-event round-trips through saveState/loadState, sets recoveryHold, and resumes on RESUME', async () => {
+  it('SAVE_AND_RELOAD restarts the engine in recovery hold until RESUME', async () => {
     const t0 = 1_796_032_300_000;
     const fixture: ReplayFixture = {
       name: 'reload-check',
@@ -107,7 +103,7 @@ describe('replay: fixtures/session.json deterministic execution (SPEC §11)', ()
     }
   });
 
-  it('R-PERS-2 / SPEC §11: runReplay validates fixture shape (events array, known type, numeric receivedAtMs, sorted order)', async () => {
+  it('rejects a malformed fixture', async () => {
     const t0 = 1_796_032_300_000;
     await expect(
       runReplay({ name: 'bad', description: 'bad', startMs: t0, script: {}, events: 'nope' as unknown as [] }),

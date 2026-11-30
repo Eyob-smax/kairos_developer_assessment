@@ -17,7 +17,7 @@ export function StatusPanel({ snapshot }: StatusPanelProps) {
   return (
     <div className="panel">
       <div className="sim-banner" role="note">
-        SIMULATION — no real trading
+        Simulation only. No real trading.
       </div>
 
       <section className="summary-grid" aria-label="Engine summary">
@@ -220,10 +220,10 @@ export function StatusPanel({ snapshot }: StatusPanelProps) {
                     <td className="mono">{formatUtcIso(entry.atMs)}</td>
                     <td className="mono">{entry.kind}</td>
                     <td className="mono">{entry.target}</td>
-                    <td className="mono">{entry.ticker ?? '—'}</td>
-                    <td className="mono">{entry.reason ?? '—'}</td>
+                    <td className="mono">{entry.ticker ?? '-'}</td>
+                    <td className="mono">{entry.reason ?? '-'}</td>
                     <td className="mono">
-                      {entry.detail ? JSON.stringify(entry.detail) : '—'}
+                      {entry.detail ? JSON.stringify(entry.detail) : '-'}
                     </td>
                   </tr>
                 ))}

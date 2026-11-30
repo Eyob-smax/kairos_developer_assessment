@@ -1,5 +1,3 @@
-// Core trading simulation engine: serializes event handling, enforces modes/guards/stops/loss-halt,
-// and coordinates signal, risk, ledger, and exchange adapter (SPEC §2–§11).
 import type { ExchangeAdapter } from './adapter.js';
 import { type Clock, utcDay } from './clock.js';
 import { DEFAULT_CONFIG } from './config.js';
@@ -180,7 +178,7 @@ export class Engine {
       .sort((a, b) => (a.ticker < b.ticker ? -1 : a.ticker > b.ticker ? 1 : 0))
       .map((pos) => {
         const stopReferenceTotalCents = grossProceeds(pos.entryBook.yesBids, pos.ownedQty);
-        // R-EXIT-1/2: report both integer total G_entry(q) and per-contract B_entry(q) = G_entry(q) / q.
+        // the stop compares integer totals; the per-contract value is for display
         const stopReferencePerContractCents = pos.ownedQty > 0 ? stopReferenceTotalCents / pos.ownedQty : 0;
         return {
           ticker: pos.ticker,
@@ -235,7 +233,7 @@ export class Engine {
     };
   }
 
-  /** Serialize every event inside one FIFO critical section, including adapter.submit (R-ADMIT-1). */
+  // The whole event, adapter submit included, runs in one queue so two concurrent crossings cannot both pass admission.
   handle(event: EngineEvent): Promise<HandleResult> {
     return this.queue.run(async () => {
       const now = this.clock.nowMs();
@@ -292,7 +290,6 @@ export class Engine {
     return `cmd-${this.innerState.commandSeq}`;
   }
 
-  /** R-PERS-3, R-MODE-2: deterministic order ids, prefixed DEMO- in demo venue. */
   private nextOrderId(target: CommandTarget, ticker: string, side: Side, ledger: LedgerState): string {
     const prefix = target === 'DEMO' ? 'DEMO-' : '';
     const key = `${prefix}${ticker}-${side === 'BUY' ? 'B' : 'S'}`;
@@ -325,7 +322,6 @@ export class Engine {
     auditThisCall.push(entry);
   }
 
-  /** R-MODE-1: defensive boundary forbidding illegal commands per mode. */
   private assertCommandAllowed(cmd: Command): void {
     const mode = this.innerState.mode;
     if (cmd.target === 'DEMO') {
@@ -463,7 +459,6 @@ export class Engine {
         break;
     }
 
-    // R-ENTRY-1 steps 1–3
     const modeAllowsBuy = target === 'DEMO' ? this.innerState.mode === 'DEMO' : this.innerState.mode === 'LIVE';
     if (!modeAllowsBuy) {
       this.skipEntry(venue, target, event.ticker, 'MODE_BLOCKS_BUYS', `mode ${this.innerState.mode} blocks buys`, now, auditThisCall);
@@ -497,7 +492,6 @@ export class Engine {
       return;
     }
 
-    // R-ENTRY-1 steps 4–7 and step 8 (R-ADMIT-1)
     const currentMetrics = metrics(venue.ledger, event.ticker, event.gameId);
     const planRes = planEntry(book, currentMetrics, this.config);
     if (!planRes.ok) {
@@ -511,7 +505,6 @@ export class Engine {
       return;
     }
 
-    // R-ENTRY-2, R-ENTRY-3: reserve and emit IOC BUY
     const orderId = this.nextOrderId(target, event.ticker, 'BUY', venue.ledger);
     venue.ledger = reserveBuy(venue.ledger, {
       orderId,
@@ -562,7 +555,6 @@ export class Engine {
     try {
       await this.adapter.submit(cmd);
     } catch (err) {
-      // Adapter rejection reconciles via TERMINAL zero-fill (releasing buy reservation / setting sell retry).
       const out = applyOutcome(
         venue.ledger,
         { type: 'ORDER_OUTCOME', orderId: cmd.orderId, status: 'TERMINAL', receivedAtMs: now },
@@ -595,7 +587,7 @@ export class Engine {
     const { target, venue } = this.activeVenue();
     const stream = Object.hasOwn(venue.bookStreams, event.ticker) ? venue.bookStreams[event.ticker] : undefined;
 
-    // R-ORDER-3: validate FUTURE -> DUPLICATE -> OUT_OF_ORDER -> INVALID_BOOK; never replace stored book on reject.
+    // a rejected book must never replace the stored one
     if (event.executedAtMs > now) {
       this.recordAudit(now, 'EVENT_REJECTED', target, auditThisCall, {
         ticker: event.ticker,
@@ -656,7 +648,7 @@ export class Engine {
       return;
     }
 
-    // R-EXIT-1..3: evaluate stop only on fresh book when not yet latched
+    // a stale book is not a zero mark, so it never fires the stop
     if (!pos.exitLatched && freshness(event.executedAtMs, now, this.config.maxBookAgeMs) === 'FRESH') {
       if (stopTriggered(event.yesBids, pos.entryBook.yesBids, pos.ownedQty)) {
         const gCurrent = grossProceeds(event.yesBids, pos.ownedQty);
@@ -694,7 +686,6 @@ export class Engine {
       return;
     }
 
-    // R-MODE-1: mode permits sells for this venue?
     const modeAllowsSell =
       target === 'DEMO'
         ? this.innerState.mode === 'DEMO'
@@ -708,7 +699,6 @@ export class Engine {
       return;
     }
 
-    // R-EXIT-6, R-EXIT-7: at most one non-TERMINAL order; UNKNOWN blocks sells
     const activeOrders = openOrders(venue.ledger, ticker);
     if (activeOrders.some((o) => o.status === 'UNKNOWN')) {
       venue.ledger = setExitState(venue.ledger, ticker, 'BLOCKED_UNKNOWN_ORDER');
@@ -719,7 +709,6 @@ export class Engine {
       return;
     }
 
-    // R-EXIT-6: retry delay after TERMINAL sell
     if (pos.nextSellNotBeforeMs !== null && now < pos.nextSellNotBeforeMs) {
       venue.ledger = setExitState(venue.ledger, ticker, 'WAITING_RETRY');
       this.recordAudit(now, 'EXIT_BLOCKED', target, auditThisCall, {
@@ -730,7 +719,6 @@ export class Engine {
       return;
     }
 
-    // R-EXIT-5: latest book missing or not fresh
     const book = Object.hasOwn(venue.books, ticker) ? venue.books[ticker] : undefined;
     if (!book || freshness(book.executedAtMs, now, this.config.maxBookAgeMs) !== 'FRESH') {
       venue.ledger = setExitState(venue.ledger, ticker, 'BLOCKED_STALE_BOOK');
@@ -746,7 +734,6 @@ export class Engine {
       return;
     }
 
-    // R-EXIT-4, R-EXIT-5: compute limit price max(1, bestYesBid - 2)
     const limitPriceCents = sellLimitPrice(book.yesBids);
     if (limitPriceCents === null) {
       venue.ledger = setExitState(venue.ledger, ticker, 'BLOCKED_NO_BIDS');
@@ -785,7 +772,6 @@ export class Engine {
     auditThisCall: AuditEntry[],
   ): Promise<void> {
     const owner = this.venueForOrder(event.orderId);
-    // R-ORDER-5, R-FRESH-1: reject FUTURE fills before mutating ledger.
     if (event.executedAtMs > now) {
       const active = owner ?? this.activeVenue();
       const order = owner ? owner.venue.ledger.orders[event.orderId] : undefined;
@@ -846,7 +832,6 @@ export class Engine {
       this.startTickerCooldown(venue, order.ticker, target, now, 'POSITION_CLOSED', auditThisCall);
     }
 
-    // R-LOSS-3: evaluate loss rule after every production FILL
     if (target === 'PRODUCTION') {
       await this.evaluateLossRule(now, commandsThisCall, auditThisCall);
     }
@@ -910,7 +895,6 @@ export class Engine {
       this.startTickerCooldown(venue, order.ticker, target, now, 'POSITION_CLOSED', auditThisCall);
     }
 
-    // R-EXIT-8: evaluate latched exit after TERMINAL reconciliation
     if (event.status === 'TERMINAL') {
       const pos = venue.ledger.positions[order.ticker];
       if (pos && pos.ownedQty > 0 && pos.exitLatched) {
@@ -943,7 +927,6 @@ export class Engine {
       try {
         await this.adapter.submit(cmd);
       } catch (err) {
-        // R-MODE-8: failed cancel submission is audited and does not abort remaining cancels.
         this.recordAudit(now, 'COMMAND_FAILED', 'PRODUCTION', auditThisCall, {
           ticker: order.ticker,
           reason: 'ADAPTER_REJECTED',
@@ -972,7 +955,6 @@ export class Engine {
         detail: { from: prev, to: 'EXIT_ONLY' },
       });
     }
-    // R-MODE-7: cancel open production BUYs not already cancelRequested
     await this.cancelProductionOrders((side) => side === 'BUY', reason, now, commandsThisCall, auditThisCall);
   }
 
@@ -990,7 +972,6 @@ export class Engine {
         detail: { from: prev, to: 'STOPPING' },
       });
     }
-    // R-MODE-4: cancel every non-TERMINAL production order
     await this.cancelProductionOrders(() => true, reason, now, commandsThisCall, auditThisCall);
   }
 
@@ -1004,21 +985,18 @@ export class Engine {
 
     switch (event.action) {
       case 'PAUSE':
-        // R-MODE-3, R-MODE-7
         if (mode === 'LIVE' || mode === 'EXIT_ONLY') {
           await this.enterExitOnly('PAUSE', now, commandsThisCall, auditThisCall);
         }
         return;
 
       case 'STOP':
-        // R-MODE-4
         if (mode === 'LIVE' || mode === 'EXIT_ONLY') {
           await this.enterStopping('STOP', now, commandsThisCall, auditThisCall);
         }
         return;
 
       case 'RESUME': {
-        // R-MODE-5: clears recoveryHold; EXIT_ONLY -> LIVE only when not riskHalted
         const hadRecoveryHold = this.innerState.recoveryHold;
         this.innerState.recoveryHold = false;
         this.recordAudit(now, 'RECOVERY_RESUMED', mode === 'DEMO' ? 'DEMO' : 'PRODUCTION', auditThisCall, {
@@ -1035,7 +1013,6 @@ export class Engine {
       }
 
       case 'SET_MODE': {
-        // R-MODE-6, R-MODE-6a
         const nextMode = event.mode;
         if (!nextMode) {
           this.recordAudit(now, 'OPERATOR_REJECTED', 'PRODUCTION', auditThisCall, {
@@ -1077,7 +1054,6 @@ export class Engine {
     }
   }
 
-  /** R-ORDER-5: apply idempotent VALUATION / ALLOCATION update and evaluate loss once per id. */
   private async applyProductionLossEvent(
     event: ValuationEvent | AllocationEvent,
     now: Ms,
@@ -1123,7 +1099,6 @@ export class Engine {
     );
   }
 
-  /** R-LOSS-1..3: evaluate daily loss on production ledger; halt is permanent. */
   private async evaluateLossRule(
     now: Ms,
     commandsThisCall: Command[],

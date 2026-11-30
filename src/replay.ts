@@ -1,4 +1,3 @@
-// Deterministic fixture replay engine & thin CLI (SPEC §11).
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -131,7 +130,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** R-PERS-2 / SPEC §11: validate replay fixture shape and sorted event timestamps. */
 function validateFixture(raw: unknown): ReplayFixture {
   if (!isRecord(raw)) {
     throw new Error('Invalid ReplayFixture: expected JSON object');

@@ -1,6 +1,4 @@
-// Cash, reservations, orders, positions and daily counters (SPEC §5, §6).
-// Pure functions: each returns a new LedgerState and never mutates its input.
-// Guards/limits are NOT checked here (that is risk.ts); this module only books.
+// Books cash, orders and positions. Limits are checked in risk.ts, not here.
 import type {
   AllocationEvent,
   ApplyFillOutput,
@@ -72,11 +70,9 @@ export function reservedCents(ledger: LedgerState): Cents {
 }
 
 export function freeCashCents(ledger: LedgerState): Cents {
-  // R-LED-1
   return ledger.cashCents - reservedCents(ledger);
 }
 
-/** R-LED-4. */
 export function pendingEntrySlots(ledger: LedgerState): number {
   let count = 0;
   for (const order of Object.values(ledger.orders)) {
@@ -87,7 +83,6 @@ export function pendingEntrySlots(ledger: LedgerState): number {
   return count;
 }
 
-/** R-LED-10. */
 export function isContractActive(ledger: LedgerState, ticker: string): boolean {
   if (hasNonTerminalOrder(ledger.orders, ticker)) {
     return true;
@@ -111,7 +106,6 @@ export function activeContracts(ledger: LedgerState): number {
   return activeTickers.size;
 }
 
-/** R-LED-9; when gameId is given, only that game's positions and open buy reservations. */
 export function exposureCents(ledger: LedgerState, gameId?: string): Cents {
   let total = 0;
   for (const pos of Object.values(ledger.positions)) {
@@ -151,7 +145,7 @@ export function openOrders(ledger: LedgerState, ticker?: string): Order[] {
     .map(cloneOrder);
 }
 
-/** R-ENTRY-2/3: record a PENDING IOC BUY with its reservation and entry book. No limit checks. */
+// No limit checks here; the engine runs checkAdmission first.
 export function reserveBuy(
   ledger: LedgerState,
   input: {
@@ -193,7 +187,6 @@ export function reserveBuy(
   };
 }
 
-/** R-EXIT-4/6: record a PENDING IOC SELL; qty must not exceed owned qty (throws otherwise). */
 export function recordSell(
   ledger: LedgerState,
   input: { orderId: string; ticker: string; qty: number; limitPriceCents: Cents; nowMs: Ms },
@@ -273,7 +266,6 @@ function applyBuyFill(
   nextPositions: Record<string, Position>,
   nextProcessedFillIds: string[],
 ): ApplyFillOutput {
-  // R-LED-2 / R-LED-3
   const tradeCost = fill.qty * fill.priceCents;
   const totalDebit = tradeCost + fill.feeCents;
   const reservationRelease = Math.min(
@@ -342,7 +334,6 @@ function applySellFill(
   nextPositions: Record<string, Position>,
   nextProcessedFillIds: string[],
 ): ApplyFillOutput {
-  // R-LED-8 / R-LED-11
   const pos = Object.hasOwn(nextPositions, order.ticker) ? nextPositions[order.ticker] : undefined;
   if (!pos || fill.qty > pos.ownedQty) {
     throw new Error(`Cannot book SELL fill for ${order.ticker}: owned=${pos?.ownedQty ?? 0}, fill=${fill.qty}`);
@@ -390,9 +381,7 @@ function applySellFill(
   };
 }
 
-/** R-LED-2/3/6/7/8/11. */
 export function applyFill(ledger: LedgerState, fill: FillEvent, config: Config): ApplyFillOutput {
-  // R-LED-6: validation order: INVALID_FILL -> DUPLICATE_FILL -> UNKNOWN_ORDER -> SIDE_MISMATCH -> TERMINAL_ORDER -> OVERFILL -> PRICE_OUTSIDE_LIMIT -> FEE_MISMATCH
   if (!isValidFill(fill)) {
     return rejectedFill(ledger, 'INVALID_FILL');
   }
@@ -406,6 +395,7 @@ export function applyFill(ledger: LedgerState, fill: FillEvent, config: Config):
   if (fill.side !== order.side) {
     return rejectedFill(ledger, 'SIDE_MISMATCH');
   }
+  // a terminal outcome is final; a late fill needs reconciling, not booking
   if (order.status === 'TERMINAL') {
     return rejectedFill(ledger, 'TERMINAL_ORDER');
   }
@@ -432,7 +422,6 @@ export function applyFill(ledger: LedgerState, fill: FillEvent, config: Config):
   return applySellFill(ledger, order, fill, nextOrders, nextPositions, nextProcessedFillIds);
 }
 
-/** R-LED-5, R-EXIT-6/7, R-LED-11. */
 export function applyOutcome(ledger: LedgerState, outcome: OrderOutcomeEvent, nowMs: Ms, config: Config): ApplyOutcomeOutput {
   const order = Object.hasOwn(ledger.orders, outcome.orderId) ? ledger.orders[outcome.orderId] : undefined;
   if (!order) {
@@ -470,7 +459,6 @@ export function applyOutcome(ledger: LedgerState, outcome: OrderOutcomeEvent, no
     };
   }
 
-  // TERMINAL outcome
   const releasedCents = order.reservationCents;
   nextOrders[order.orderId] = {
     ...cloneOrder(order),
@@ -526,7 +514,6 @@ function updatePosition(
   };
 }
 
-/** Mark that a CANCEL_ORDER was emitted for this order (keeps cancels idempotent). */
 export function markCancelRequested(ledger: LedgerState, orderId: string): LedgerState {
   const order = Object.hasOwn(ledger.orders, orderId) ? ledger.orders[orderId] : undefined;
   if (!order) {
@@ -544,7 +531,6 @@ export function markCancelRequested(ledger: LedgerState, orderId: string): Ledge
   };
 }
 
-/** R-EXIT-3: latch (idempotent). */
 export function latchExit(ledger: LedgerState, ticker: string, nowMs: Ms): LedgerState {
   return updatePosition(ledger, ticker, (pos) => ({
     ...pos,
@@ -561,7 +547,6 @@ export function setExitState(ledger: LedgerState, ticker: string, exitState: Pos
   }));
 }
 
-/** R-LED-12. */
 export function applyAllocation(ledger: LedgerState, event: AllocationEvent): LedgerState {
   return {
     ...ledger,

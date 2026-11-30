@@ -2,7 +2,6 @@ import type { Config } from './types.js';
 
 const pct = (base: number, percent: number): number => Math.floor((base * percent) / 100);
 
-/** Builds the authoritative mock profile (SPEC §1) from D and E0. */
 export function makeConfig(openingCashCents = 50_000, openingEquityCents = 50_000): Config {
   return {
     openingCashCents,
@@ -20,7 +19,7 @@ export function makeConfig(openingCashCents = 50_000, openingEquityCents = 50_00
     feePerContractCents: 1,
     entryArmMaxPriceCents: 79,
     entryTriggerPriceCents: 80,
-    // [ASSUMPTION] SPEC §1: gross daily buy spend capped at D.
+    // The brief gives no number for daily gross spend; D is my assumption.
     dailyGrossBuySpendCapCents: openingCashCents,
     exitRetryDelayMs: 2_000,
   };

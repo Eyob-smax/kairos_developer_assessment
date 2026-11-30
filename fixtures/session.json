@@ -1,0 +1,227 @@
+{
+  "name": "session",
+  "description": "Representative Kairos Scenario 1 session: startup ignore, stale reject, arm & crossing, partial fill, fixed stop + retry after 2s rebound, ASK_ABOVE_CAP skip, second position, valuation, and PAUSE.",
+  "startMs": 1796032200000,
+  "initialMode": "LIVE",
+  "script": {
+    "KXNBA-LAL-YES-B-1": {
+      "fills": [{ "qty": 4, "priceCents": 80 }],
+      "outcome": "TERMINAL"
+    },
+    "KXNBA-LAL-YES-S-1": {
+      "fills": [{ "qty": 2, "priceCents": 75 }],
+      "outcome": "TERMINAL"
+    },
+    "KXNBA-LAL-YES-S-2": {
+      "fills": [{ "qty": 2, "priceCents": 83 }],
+      "outcome": "TERMINAL"
+    },
+    "KXNBA-MIA-YES-B-1": {
+      "fills": [{ "qty": 6, "priceCents": 80 }],
+      "outcome": "TERMINAL"
+    }
+  },
+  "events": [
+    {
+      "type": "BOOK",
+      "id": "lal-bk-1",
+      "ticker": "KXNBA-LAL-YES",
+      "gameId": "GAME-LAL-BOS",
+      "executedAtMs": 1796032200000,
+      "receivedAtMs": 1796032200000,
+      "yesBids": [[79, 10]],
+      "noBids": [[20, 10]]
+    },
+    {
+      "type": "TRADE",
+      "id": "lal-tr-1",
+      "ticker": "KXNBA-LAL-YES",
+      "gameId": "GAME-LAL-BOS",
+      "seq": 1,
+      "executedAtMs": 1796032200100,
+      "receivedAtMs": 1796032200100,
+      "priceCents": 82
+    },
+    {
+      "type": "TRADE",
+      "id": "lal-tr-stale",
+      "ticker": "KXNBA-LAL-YES",
+      "gameId": "GAME-LAL-BOS",
+      "seq": 2,
+      "executedAtMs": 1796032200200,
+      "receivedAtMs": 1796032202500,
+      "priceCents": 77
+    },
+    {
+      "type": "BOOK",
+      "id": "lal-bk-2",
+      "ticker": "KXNBA-LAL-YES",
+      "gameId": "GAME-LAL-BOS",
+      "executedAtMs": 1796032203000,
+      "receivedAtMs": 1796032203000,
+      "yesBids": [[79, 10]],
+      "noBids": [[20, 10]]
+    },
+    {
+      "type": "TRADE",
+      "id": "lal-tr-2",
+      "ticker": "KXNBA-LAL-YES",
+      "gameId": "GAME-LAL-BOS",
+      "seq": 2,
+      "executedAtMs": 1796032203200,
+      "receivedAtMs": 1796032203200,
+      "priceCents": 78
+    },
+    {
+      "type": "TRADE",
+      "id": "lal-tr-3",
+      "ticker": "KXNBA-LAL-YES",
+      "gameId": "GAME-LAL-BOS",
+      "seq": 3,
+      "executedAtMs": 1796032203500,
+      "receivedAtMs": 1796032203500,
+      "priceCents": 80
+    },
+    {
+      "type": "BOOK",
+      "id": "lal-bk-3",
+      "ticker": "KXNBA-LAL-YES",
+      "gameId": "GAME-LAL-BOS",
+      "executedAtMs": 1796032204500,
+      "receivedAtMs": 1796032204500,
+      "yesBids": [[79, 10]],
+      "noBids": [[20, 10]]
+    },
+    {
+      "type": "BOOK",
+      "id": "lal-bk-4",
+      "ticker": "KXNBA-LAL-YES",
+      "gameId": "GAME-LAL-BOS",
+      "executedAtMs": 1796032205500,
+      "receivedAtMs": 1796032205500,
+      "yesBids": [[77, 10]],
+      "noBids": [[23, 10]]
+    },
+    {
+      "type": "BOOK",
+      "id": "lal-bk-5",
+      "ticker": "KXNBA-LAL-YES",
+      "gameId": "GAME-LAL-BOS",
+      "executedAtMs": 1796032206500,
+      "receivedAtMs": 1796032206500,
+      "yesBids": [[85, 10]],
+      "noBids": [[15, 10]]
+    },
+    {
+      "type": "BOOK",
+      "id": "lal-bk-6",
+      "ticker": "KXNBA-LAL-YES",
+      "gameId": "GAME-LAL-BOS",
+      "executedAtMs": 1796032207600,
+      "receivedAtMs": 1796032207600,
+      "yesBids": [[85, 10]],
+      "noBids": [[15, 10]]
+    },
+    {
+      "type": "BOOK",
+      "id": "gsw-bk-1",
+      "ticker": "KXNBA-GSW-YES",
+      "gameId": "GAME-GSW-DEN",
+      "executedAtMs": 1796032208000,
+      "receivedAtMs": 1796032208000,
+      "yesBids": [[79, 10]],
+      "noBids": [[16, 10]]
+    },
+    {
+      "type": "TRADE",
+      "id": "gsw-tr-1",
+      "ticker": "KXNBA-GSW-YES",
+      "gameId": "GAME-GSW-DEN",
+      "seq": 1,
+      "executedAtMs": 1796032208200,
+      "receivedAtMs": 1796032208200,
+      "priceCents": 78
+    },
+    {
+      "type": "TRADE",
+      "id": "gsw-tr-2",
+      "ticker": "KXNBA-GSW-YES",
+      "gameId": "GAME-GSW-DEN",
+      "seq": 2,
+      "executedAtMs": 1796032208500,
+      "receivedAtMs": 1796032208500,
+      "priceCents": 80
+    },
+    {
+      "type": "BOOK",
+      "id": "gsw-bk-2",
+      "ticker": "KXNBA-GSW-YES",
+      "gameId": "GAME-GSW-DEN",
+      "executedAtMs": 1796032209000,
+      "receivedAtMs": 1796032209000,
+      "yesBids": [[79, 10]],
+      "noBids": [[20, 10]]
+    },
+    {
+      "type": "TRADE",
+      "id": "gsw-tr-3",
+      "ticker": "KXNBA-GSW-YES",
+      "gameId": "GAME-GSW-DEN",
+      "seq": 3,
+      "executedAtMs": 1796032209200,
+      "receivedAtMs": 1796032209200,
+      "priceCents": 80
+    },
+    {
+      "type": "BOOK",
+      "id": "mia-bk-1",
+      "ticker": "KXNBA-MIA-YES",
+      "gameId": "GAME-MIA-NYK",
+      "executedAtMs": 1796032210000,
+      "receivedAtMs": 1796032210000,
+      "yesBids": [[79, 10]],
+      "noBids": [[20, 10]]
+    },
+    {
+      "type": "TRADE",
+      "id": "mia-tr-1",
+      "ticker": "KXNBA-MIA-YES",
+      "gameId": "GAME-MIA-NYK",
+      "seq": 1,
+      "executedAtMs": 1796032210200,
+      "receivedAtMs": 1796032210200,
+      "priceCents": 79
+    },
+    {
+      "type": "TRADE",
+      "id": "mia-tr-2",
+      "ticker": "KXNBA-MIA-YES",
+      "gameId": "GAME-MIA-NYK",
+      "seq": 2,
+      "executedAtMs": 1796032210500,
+      "receivedAtMs": 1796032210500,
+      "priceCents": 80
+    },
+    {
+      "type": "BOOK",
+      "id": "mia-bk-2",
+      "ticker": "KXNBA-MIA-YES",
+      "gameId": "GAME-MIA-NYK",
+      "executedAtMs": 1796032211000,
+      "receivedAtMs": 1796032211000,
+      "yesBids": [[79, 10]],
+      "noBids": [[20, 10]]
+    },
+    {
+      "type": "VALUATION",
+      "id": "val-1",
+      "netLiquidationCents": 474,
+      "receivedAtMs": 1796032211500
+    },
+    {
+      "type": "OPERATOR",
+      "action": "PAUSE",
+      "receivedAtMs": 1796032212000
+    }
+  ]
+}

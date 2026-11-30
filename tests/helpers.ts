@@ -39,6 +39,7 @@ export function makeEmptyVenue(config: Config, startMs: Ms): Venue {
     ledger: initialLedger(config, utcDay(startMs)),
     signals: {},
     books: {},
+    bookStreams: {},
     entryBlocks: [],
   };
 }
@@ -145,6 +146,7 @@ export function makeBook(
     id: overrides.id ?? `${overrides.ticker ?? 'T1'}-bk-${executedAtMs}`,
     ticker: overrides.ticker ?? 'T1',
     gameId: overrides.gameId ?? 'G1',
+    seq: overrides.seq ?? 1,
     executedAtMs,
     receivedAtMs: overrides.receivedAtMs ?? executedAtMs,
     yesBids: overrides.yesBids,

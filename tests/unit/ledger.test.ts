@@ -57,6 +57,7 @@ describe('ledger: initialization and buy reservations', () => {
     expect(ledger.orders).toEqual({});
     expect(ledger.positions).toEqual({});
     expect(ledger.processedFillIds).toEqual([]);
+    expect(ledger.processedEventIds).toEqual([]);
     expect(reservedCents(ledger)).toBe(0);
     expect(freeCashCents(ledger)).toBe(50_000);
     expect(pendingEntrySlots(ledger)).toBe(0);
@@ -325,7 +326,7 @@ describe('ledger: applyFill validation and rejections', () => {
       expect(out.ledger).toEqual(l0);
     }
 
-    // Boundary valid values: price 1, price 99, fee 0
+    // Boundary valid values: BUY price 1 and 80 (limit) with deterministic fee = qty * 1
     const outMin = applyFill(
       l0,
       deepFreeze({
@@ -335,7 +336,7 @@ describe('ledger: applyFill validation and rejections', () => {
         side: 'BUY',
         qty: 1,
         priceCents: 1,
-        feeCents: 0,
+        feeCents: 1,
         executedAtMs: 1_100,
         receivedAtMs: 1_100,
       }),
@@ -351,8 +352,8 @@ describe('ledger: applyFill validation and rejections', () => {
         orderId: 'T1-B-1',
         side: 'BUY',
         qty: 1,
-        priceCents: 99,
-        feeCents: 0,
+        priceCents: 80,
+        feeCents: 1,
         executedAtMs: 1_110,
         receivedAtMs: 1_110,
       }),
@@ -494,6 +495,89 @@ describe('ledger: applyFill validation and rejections', () => {
     expect(exact.result).toBe('APPLIED');
     expect(exact.ledger.orders['T1-B-1']?.filledQty).toBe(6);
   });
+
+  it('R-LED-6: rejects PRICE_OUTSIDE_LIMIT and FEE_MISMATCH in exact validation order without mutating state', () => {
+    // BUY order limit 80, qty 6
+    const lBuy = deepFreeze(
+      reserveBuy(initialLedger(DEFAULT_CONFIG, '2026-11-30'), {
+        orderId: 'T1-B-1',
+        ticker: 'T1',
+        gameId: 'G1',
+        qty: 6,
+        limitPriceCents: 80,
+        reservationCents: 486,
+        entryBook: sampleBook(),
+        nowMs: 1_000,
+      }),
+    );
+
+    // BUY price 81 (1c above limit 80) -> PRICE_OUTSIDE_LIMIT
+    const buyAbove = applyFill(
+      lBuy,
+      deepFreeze({ type: 'FILL', fillId: 'b-hi', orderId: 'T1-B-1', side: 'BUY', qty: 1, priceCents: 81, feeCents: 1, executedAtMs: 1_100, receivedAtMs: 1_100 }),
+      DEFAULT_CONFIG,
+    );
+    expect(buyAbove.result).toBe('PRICE_OUTSIDE_LIMIT');
+    expect(buyAbove.ledger).toEqual(lBuy);
+
+    // BUY fee mismatch (fee 0 or 3 on qty 2) -> FEE_MISMATCH
+    const buyBadFee = applyFill(
+      lBuy,
+      deepFreeze({ type: 'FILL', fillId: 'b-fee', orderId: 'T1-B-1', side: 'BUY', qty: 2, priceCents: 80, feeCents: 3, executedAtMs: 1_100, receivedAtMs: 1_100 }),
+      DEFAULT_CONFIG,
+    );
+    expect(buyBadFee.result).toBe('FEE_MISMATCH');
+    expect(buyBadFee.ledger).toEqual(lBuy);
+
+    // Validation order: OVERFILL > PRICE_OUTSIDE_LIMIT > FEE_MISMATCH
+    const overAndBadPrice = applyFill(
+      lBuy,
+      deepFreeze({ type: 'FILL', fillId: 'b-ord1', orderId: 'T1-B-1', side: 'BUY', qty: 7, priceCents: 85, feeCents: 0, executedAtMs: 1_100, receivedAtMs: 1_100 }),
+      DEFAULT_CONFIG,
+    );
+    expect(overAndBadPrice.result).toBe('OVERFILL');
+
+    const badPriceAndBadFee = applyFill(
+      lBuy,
+      deepFreeze({ type: 'FILL', fillId: 'b-ord2', orderId: 'T1-B-1', side: 'BUY', qty: 2, priceCents: 81, feeCents: 0, executedAtMs: 1_100, receivedAtMs: 1_100 }),
+      DEFAULT_CONFIG,
+    );
+    expect(badPriceAndBadFee.result).toBe('PRICE_OUTSIDE_LIMIT');
+
+    // SELL order limit 70, qty 4
+    const lSell = deepFreeze(
+      recordSell(seedPosition(4, 79, 4), {
+        orderId: 'T1-S-1',
+        ticker: 'T1',
+        qty: 4,
+        limitPriceCents: 70,
+        nowMs: 2_000,
+      }),
+    );
+
+    // SELL price 69 (1c below limit 70) -> PRICE_OUTSIDE_LIMIT
+    const sellBelow = applyFill(
+      lSell,
+      deepFreeze({ type: 'FILL', fillId: 's-lo', orderId: 'T1-S-1', side: 'SELL', qty: 1, priceCents: 69, feeCents: 1, executedAtMs: 2_100, receivedAtMs: 2_100 }),
+      DEFAULT_CONFIG,
+    );
+    expect(sellBelow.result).toBe('PRICE_OUTSIDE_LIMIT');
+    expect(sellBelow.ledger).toEqual(lSell);
+
+    // SELL price 70 (exact limit) & 99 (above limit) with valid fee -> APPLIED
+    const sellExact = applyFill(
+      lSell,
+      deepFreeze({ type: 'FILL', fillId: 's-eq', orderId: 'T1-S-1', side: 'SELL', qty: 1, priceCents: 70, feeCents: 1, executedAtMs: 2_100, receivedAtMs: 2_100 }),
+      DEFAULT_CONFIG,
+    );
+    expect(sellExact.result).toBe('APPLIED');
+    const sellHigh = applyFill(
+      deepFreeze(sellExact.ledger),
+      deepFreeze({ type: 'FILL', fillId: 's-hi', orderId: 'T1-S-1', side: 'SELL', qty: 1, priceCents: 99, feeCents: 1, executedAtMs: 2_110, receivedAtMs: 2_110 }),
+      DEFAULT_CONFIG,
+    );
+    expect(sellHigh.result).toBe('APPLIED');
+  });
 });
 
 describe('ledger: applyOutcome BUY and fill after TERMINAL', () => {
@@ -628,7 +712,7 @@ describe('ledger: applyOutcome BUY and fill after TERMINAL', () => {
     expect(unknownOrder.ledger).toEqual(unk1.ledger);
   });
 
-  it('R-LED-6 / R-LED-7: fill arriving after TERMINAL BUY is still booked as ownership truth with 0 reservation', () => {
+  it('R-LED-6 / R-LED-7: fill arriving after TERMINAL BUY is rejected with TERMINAL_ORDER and leaves state unchanged', () => {
     const l0 = reserveBuy(initialLedger(DEFAULT_CONFIG, '2026-11-30'), {
       orderId: 'T1-B-1',
       ticker: 'T1',
@@ -646,8 +730,9 @@ describe('ledger: applyOutcome BUY and fill after TERMINAL', () => {
       DEFAULT_CONFIG,
     ).ledger;
 
+    const frozenTerm = deepFreeze(structuredClone(lTerm));
     const lateFill = applyFill(
-      deepFreeze(lTerm),
+      frozenTerm,
       deepFreeze({
         type: 'FILL',
         fillId: 'late-1',
@@ -661,14 +746,66 @@ describe('ledger: applyOutcome BUY and fill after TERMINAL', () => {
       }),
       DEFAULT_CONFIG,
     );
-    expect(lateFill.result).toBe('APPLIED');
-    expect(lateFill.quotaCounted).toBe(true);
-    expect(lateFill.ledger.cashCents).toBe(50_000 - (3 * 78 + 3));
+    expect(lateFill.result).toBe('TERMINAL_ORDER');
+    expect(lateFill.quotaCounted).toBe(false);
+    expect(lateFill.positionClosed).toBe(false);
+    expect(lateFill.ledger).toEqual(frozenTerm);
+    expect(lateFill.ledger.cashCents).toBe(50_000);
     expect(reservedCents(lateFill.ledger)).toBe(0);
-    expect(lateFill.ledger.filledBuysToday).toBe(1);
-    expect(lateFill.ledger.grossBuySpendTodayCents).toBe(237);
-    expect(lateFill.ledger.positions['T1']?.ownedQty).toBe(3);
-    expect(isContractActive(lateFill.ledger, 'T1')).toBe(true);
+    expect(lateFill.ledger.filledBuysToday).toBe(0);
+    expect(lateFill.ledger.grossBuySpendTodayCents).toBe(0);
+    expect(lateFill.ledger.positions['T1']).toBeUndefined();
+    expect(isContractActive(lateFill.ledger, 'T1')).toBe(false);
+  });
+
+  it('R-LED-6: rejects late BUY fill on zero-fill TERMINAL order (quota 99, cash 500 repro) with TERMINAL_ORDER and leaves state unchanged', () => {
+    const base = initialLedger(DEFAULT_CONFIG, '2026-11-30');
+    let l: LedgerState = {
+      ...base,
+      cashCents: 500,
+      filledBuysToday: 99,
+    };
+    l = reserveBuy(l, {
+      orderId: 'TA-B-1',
+      ticker: 'TA',
+      gameId: 'GA',
+      qty: 6,
+      limitPriceCents: 80,
+      reservationCents: 486,
+      entryBook: sampleBook(),
+      nowMs: 1_000,
+    });
+    l = applyOutcome(l, { type: 'ORDER_OUTCOME', orderId: 'TA-B-1', status: 'TERMINAL', receivedAtMs: 1_100 }, 1_100, DEFAULT_CONFIG).ledger;
+    l = reserveBuy(l, {
+      orderId: 'TB-B-1',
+      ticker: 'TB',
+      gameId: 'GB',
+      qty: 6,
+      limitPriceCents: 80,
+      reservationCents: 486,
+      entryBook: sampleBook(),
+      nowMs: 1_200,
+    });
+    l = applyFill(
+      l,
+      { type: 'FILL', fillId: 'tb-f1', orderId: 'TB-B-1', side: 'BUY', qty: 6, priceCents: 80, feeCents: 6, executedAtMs: 1_250, receivedAtMs: 1_250 },
+      DEFAULT_CONFIG,
+    ).ledger;
+    l = applyOutcome(l, { type: 'ORDER_OUTCOME', orderId: 'TB-B-1', status: 'TERMINAL', receivedAtMs: 1_260 }, 1_260, DEFAULT_CONFIG).ledger;
+
+    const frozen = deepFreeze(structuredClone(l));
+    const lateOnA = applyFill(
+      frozen,
+      deepFreeze({ type: 'FILL', fillId: 'ta-late', orderId: 'TA-B-1', side: 'BUY', qty: 6, priceCents: 80, feeCents: 6, executedAtMs: 1_050, receivedAtMs: 1_300 }),
+      DEFAULT_CONFIG,
+    );
+
+    expect(lateOnA.result).toBe('TERMINAL_ORDER');
+    expect(lateOnA.quotaCounted).toBe(false);
+    expect(lateOnA.positionClosed).toBe(false);
+    expect(lateOnA.ledger).toEqual(frozen);
+    expect(lateOnA.ledger.cashCents).toBe(14);
+    expect(lateOnA.ledger.filledBuysToday).toBe(100);
   });
 });
 
@@ -879,10 +1016,10 @@ describe('ledger: recordSell, SELL fills, SELL outcomes, and position closure', 
     ).ledger;
     l = applyFill(
       l,
-      { type: 'FILL', fillId: 'bf2', orderId: 'T1-B-1', side: 'BUY', qty: 1, priceCents: 34, feeCents: 2, executedAtMs: 1_020, receivedAtMs: 1_020 },
+      { type: 'FILL', fillId: 'bf2', orderId: 'T1-B-1', side: 'BUY', qty: 1, priceCents: 34, feeCents: 1, executedAtMs: 1_020, receivedAtMs: 1_020 },
       DEFAULT_CONFIG,
     ).ledger;
-    // owned=3, cost=100, fees=4
+    // owned=3, cost=100, fees=3
     l = applyOutcome(l, { type: 'ORDER_OUTCOME', orderId: 'T1-B-1', status: 'TERMINAL', receivedAtMs: 1_030 }, 1_030, DEFAULT_CONFIG).ledger;
 
     l = recordSell(l, { orderId: 'T1-S-1', ticker: 'T1', qty: 3, limitPriceCents: 30, nowMs: 2_000 });
@@ -892,7 +1029,7 @@ describe('ledger: recordSell, SELL fills, SELL outcomes, and position closure', 
       DEFAULT_CONFIG,
     );
     expect(partial.ledger.positions['T1']?.entryCostCents).toBe(67); // 100 - floor(100*1/3) = 100 - 33
-    expect(partial.ledger.positions['T1']?.entryFeesCents).toBe(3); // 4 - floor(4*1/3) = 4 - 1
+    expect(partial.ledger.positions['T1']?.entryFeesCents).toBe(2); // 3 - floor(3*1/3) = 3 - 1
 
     // UNKNOWN outcome on SELL sets BLOCKED_UNKNOWN_ORDER
     const unk = applyOutcome(
@@ -903,23 +1040,50 @@ describe('ledger: recordSell, SELL fills, SELL outcomes, and position closure', 
     );
     expect(unk.ledger.positions['T1']?.exitState).toBe('BLOCKED_UNKNOWN_ORDER');
 
-    // Reconcile to TERMINAL, then late fill for remaining 2 arrives on TERMINAL order -> closes position
-    const term = applyOutcome(
+    // Fill while UNKNOWN applies, then TERMINAL outcome closes position
+    const fillWhileUnk = applyFill(
       deepFreeze(unk.ledger),
+      deepFreeze({ type: 'FILL', fillId: 'sf2', orderId: 'T1-S-1', side: 'SELL', qty: 2, priceCents: 32, feeCents: 2, executedAtMs: 2_025, receivedAtMs: 2_025 }),
+      DEFAULT_CONFIG,
+    );
+    expect(fillWhileUnk.result).toBe('APPLIED');
+    expect(fillWhileUnk.positionClosed).toBe(false);
+
+    const term = applyOutcome(
+      deepFreeze(fillWhileUnk.ledger),
       deepFreeze({ type: 'ORDER_OUTCOME', orderId: 'T1-S-1', status: 'TERMINAL', receivedAtMs: 2_030 }),
       2_030,
       DEFAULT_CONFIG,
     );
-    expect(term.positionClosed).toBe(false);
+    expect(term.positionClosed).toBe(true);
+    expect(term.ledger.positions['T1']).toBeUndefined();
 
-    const lateFullSell = applyFill(
-      deepFreeze(term.ledger),
-      deepFreeze({ type: 'FILL', fillId: 'sf2', orderId: 'T1-S-1', side: 'SELL', qty: 2, priceCents: 32, feeCents: 2, executedAtMs: 2_025, receivedAtMs: 2_040 }),
+    // Late fill arriving AFTER TERMINAL on a partially-filled SELL whose position already closed is rejected TERMINAL_ORDER
+    let lClosed = seedPosition(4, 79, 4);
+    lClosed = recordSell(lClosed, { orderId: 'T1-S-1', ticker: 'T1', qty: 4, limitPriceCents: 70, nowMs: 2_000 });
+    lClosed = applyFill(
+      lClosed,
+      { type: 'FILL', fillId: 'sf-part', orderId: 'T1-S-1', side: 'SELL', qty: 2, priceCents: 75, feeCents: 2, executedAtMs: 2_010, receivedAtMs: 2_010 },
+      DEFAULT_CONFIG,
+    ).ledger;
+    lClosed = applyOutcome(lClosed, { type: 'ORDER_OUTCOME', orderId: 'T1-S-1', status: 'TERMINAL', receivedAtMs: 2_020 }, 2_020, DEFAULT_CONFIG).ledger;
+    lClosed = recordSell(lClosed, { orderId: 'T1-S-2', ticker: 'T1', qty: 2, limitPriceCents: 70, nowMs: 4_100 });
+    lClosed = applyFill(
+      lClosed,
+      { type: 'FILL', fillId: 'sf-rest', orderId: 'T1-S-2', side: 'SELL', qty: 2, priceCents: 75, feeCents: 2, executedAtMs: 4_110, receivedAtMs: 4_110 },
+      DEFAULT_CONFIG,
+    ).ledger;
+    lClosed = applyOutcome(lClosed, { type: 'ORDER_OUTCOME', orderId: 'T1-S-2', status: 'TERMINAL', receivedAtMs: 4_120 }, 4_120, DEFAULT_CONFIG).ledger;
+    expect(lClosed.positions['T1']).toBeUndefined();
+
+    const frozenClosed = deepFreeze(lClosed);
+    const lateSellOnClosed = applyFill(
+      frozenClosed,
+      deepFreeze({ type: 'FILL', fillId: 'sf-late', orderId: 'T1-S-1', side: 'SELL', qty: 2, priceCents: 75, feeCents: 2, executedAtMs: 2_015, receivedAtMs: 4_200 }),
       DEFAULT_CONFIG,
     );
-    expect(lateFullSell.result).toBe('APPLIED');
-    expect(lateFullSell.positionClosed).toBe(true);
-    expect(lateFullSell.ledger.positions['T1']).toBeUndefined();
+    expect(lateSellOnClosed.result).toBe('TERMINAL_ORDER');
+    expect(lateSellOnClosed.ledger).toEqual(frozenClosed);
   });
 });
 

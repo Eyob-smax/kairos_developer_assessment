@@ -1,5 +1,5 @@
 import type { Snapshot } from '../../src/types.js';
-import { formatCents, formatUtcIso } from './snapshot.js';
+import { formatCents, formatPerContractCents, formatUtcIso } from './snapshot.js';
 
 export interface StatusPanelProps {
   snapshot: Snapshot;
@@ -102,6 +102,7 @@ export function StatusPanel({ snapshot }: StatusPanelProps) {
                   <th>Entry Cost</th>
                   <th>Entry Fees</th>
                   <th>Stop Ref (B_entry)</th>
+                  <th>Stop Total</th>
                   <th>Exit State</th>
                   <th>Latched</th>
                 </tr>
@@ -114,7 +115,8 @@ export function StatusPanel({ snapshot }: StatusPanelProps) {
                     <td className="mono num">{pos.ownedQty}</td>
                     <td className="mono num">{formatCents(pos.entryCostCents)}</td>
                     <td className="mono num">{formatCents(pos.entryFeesCents)}</td>
-                    <td className="mono num">{formatCents(pos.stopReferenceCents)}</td>
+                    <td className="mono num">{formatPerContractCents(pos.stopReferencePerContractCents)}</td>
+                    <td className="mono num">{formatCents(pos.stopReferenceTotalCents)}</td>
                     <td className="mono">{pos.exitState}</td>
                     <td>{pos.exitLatched ? 'yes' : 'no'}</td>
                   </tr>

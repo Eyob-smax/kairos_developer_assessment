@@ -29,6 +29,10 @@ function validateTrade(
 ): TradeRejectReason | null {
   // R-FRESH-1: event timestamp beyond current clock is FUTURE.
   if (trade.executedAtMs > ctx.nowMs) return 'FUTURE';
+  // R-ORDER-4: trade price must be an integer 1..99 (checked before DUPLICATE).
+  if (!Number.isInteger(trade.priceCents) || trade.priceCents < 1 || trade.priceCents > 99) {
+    return 'INVALID_PRICE';
+  }
   // R-ORDER-1: previously accepted trade id is DUPLICATE.
   if (state.seenTradeIds.includes(trade.id)) return 'DUPLICATE';
   // R-ORDER-1: non-increasing seq or backwards executedAtMs is OUT_OF_ORDER.
@@ -112,6 +116,7 @@ export function onTrade(
         decision: { kind: 'ARM_EXPIRED' },
       };
     }
+    // R-SIG-6: >= 80 without an active arm (or ineligible/no prior < 80) produces nothing.
     return {
       state: baseState,
       decision: { kind: 'NONE', note: currentlyArmed ? 'NO_CROSS' : 'HIGH_WITHOUT_ARM' },

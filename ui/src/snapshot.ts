@@ -64,6 +64,7 @@ const AUDIT_KINDS = new Set<AuditKind>([
   'ENTRY_ADMITTED',
   'COMMAND_EMITTED',
   'COMMAND_SUPPRESSED',
+  'COMMAND_FAILED',
   'FILL_APPLIED',
   'FILL_IGNORED',
   'OUTCOME_APPLIED',
@@ -90,6 +91,11 @@ export function formatCents(cents: Cents): string {
   return `${sign}$${dollars}.${String(rem).padStart(2, '0')}`;
 }
 
+/** Formats per-contract cents (fractional allowed) as "$x.yy". */
+export function formatPerContractCents(cents: number): string {
+  return formatCents(Math.round(cents));
+}
+
 /** Formats epoch milliseconds as an ISO-8601 UTC timestamp. */
 export function formatUtcIso(ms: Ms): string {
   return new Date(ms).toISOString();
@@ -107,6 +113,14 @@ function expectInt(obj: Record<string, unknown>, key: string, path: string): num
   const value = obj[key];
   if (typeof value !== 'number' || !Number.isSafeInteger(value)) {
     return `Missing or invalid field: ${path}.${key} (expected integer)`;
+  }
+  return value;
+}
+
+function expectNonNegativeNumber(obj: Record<string, unknown>, key: string, path: string): number | string {
+  const value = obj[key];
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    return `Missing or invalid field: ${path}.${key} (expected non-negative number)`;
   }
   return value;
 }
@@ -152,8 +166,10 @@ function parsePosition(item: unknown, index: number): SnapshotPosition | string 
   if (typeof entryCostCents === 'string') return entryCostCents;
   const entryFeesCents = expectInt(item, 'entryFeesCents', path);
   if (typeof entryFeesCents === 'string') return entryFeesCents;
-  const stopReferenceCents = expectInt(item, 'stopReferenceCents', path);
-  if (typeof stopReferenceCents === 'string') return stopReferenceCents;
+  const stopReferenceTotalCents = expectInt(item, 'stopReferenceTotalCents', path);
+  if (typeof stopReferenceTotalCents === 'string') return stopReferenceTotalCents;
+  const stopReferencePerContractCents = expectNonNegativeNumber(item, 'stopReferencePerContractCents', path);
+  if (typeof stopReferencePerContractCents === 'string') return stopReferencePerContractCents;
   const exitLatched = expectBool(item, 'exitLatched', path);
   if (typeof exitLatched === 'string') return exitLatched;
   const exitState = expectEnum(item.exitState, EXIT_STATES, `${path}.exitState`);
@@ -165,7 +181,8 @@ function parsePosition(item: unknown, index: number): SnapshotPosition | string 
     ownedQty,
     entryCostCents,
     entryFeesCents,
-    stopReferenceCents,
+    stopReferenceTotalCents,
+    stopReferencePerContractCents,
     exitLatched,
     exitState,
   };

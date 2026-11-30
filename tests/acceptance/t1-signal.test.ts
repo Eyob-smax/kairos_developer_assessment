@@ -42,7 +42,7 @@ describe('T1: signal arming, crossing, expiry, rejection, and one-shot cooldown'
 
     // Arm at 79, then let arm expire by 1 ms (low + 60001)
     await h.dispatch(makeTrade({ id: 'tr-arm1', seq: 2, priceCents: 79, executedAtMs: BASE_TIME_MS + 100 }));
-    await h.dispatch(makeBook({ id: 'bk-2', yesBids: [[79, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 60_101 }));
+    await h.dispatch(makeBook({ id: 'bk-2', seq: 2, yesBids: [[79, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 60_101 }));
     await h.dispatch(makeTrade({ id: 'tr-exp', seq: 3, priceCents: 80, executedAtMs: BASE_TIME_MS + 60_101 }));
     expect(h.adapter.submitted).toEqual([]);
 
@@ -79,7 +79,7 @@ describe('T1: signal arming, crossing, expiry, rejection, and one-shot cooldown'
 
     // Ask improves to 80c on next book, and another trade arrives at 80 -> must NOT revive
     const bookImprove = await h.dispatch(
-      makeBook({ id: 'bk-2', yesBids: [[79, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 1_000 }),
+      makeBook({ id: 'bk-2', seq: 2, yesBids: [[79, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 1_000 }),
     );
     expect(bookImprove.commands).toEqual([]);
     const trade80 = await h.dispatch(makeTrade({ seq: 3, priceCents: 80, executedAtMs: BASE_TIME_MS + 1_500 }));
@@ -100,13 +100,13 @@ describe('T1: signal arming, crossing, expiry, rejection, and one-shot cooldown'
     await h.dispatch(makeTrade({ seq: 2, priceCents: 80, executedAtMs: BASE_TIME_MS + 500 }));
 
     // Book improves, low 78 arrives 1 ms before cooldown ends -> ineligible
-    await h.dispatch(makeBook({ id: 'bk-2', yesBids: [[79, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 60_499 }));
+    await h.dispatch(makeBook({ id: 'bk-2', seq: 2, yesBids: [[79, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 60_499 }));
     await h.dispatch(makeTrade({ seq: 3, priceCents: 78, executedAtMs: BASE_TIME_MS + 60_499 }));
     await h.dispatch(makeTrade({ seq: 4, priceCents: 80, executedAtMs: BASE_TIME_MS + 60_500 }));
     expect(h.adapter.submitted).toEqual([]);
 
     // Fresh <=79 observation after cooldown ends, then crossing at 80 -> buys
-    await h.dispatch(makeBook({ id: 'bk-3', yesBids: [[79, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 61_000 }));
+    await h.dispatch(makeBook({ id: 'bk-3', seq: 3, yesBids: [[79, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 61_000 }));
     await h.dispatch(makeTrade({ seq: 5, priceCents: 79, executedAtMs: BASE_TIME_MS + 61_000 }));
     const buyRes = await h.dispatch(makeTrade({ seq: 6, priceCents: 80, executedAtMs: BASE_TIME_MS + 61_500 }));
     expect(buyRes.commands).toHaveLength(1);

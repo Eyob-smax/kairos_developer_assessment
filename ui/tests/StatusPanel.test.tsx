@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Snapshot } from '../../src/types.js';
-import sampleSnapshot from '../public/snapshot.json';
+import sampleSnapshot from './fixtures/snapshot.sample.json';
 import { App } from '../src/App.js';
 import { StatusPanel } from '../src/StatusPanel.js';
 import { parseSnapshot } from '../src/snapshot.js';
@@ -38,11 +38,12 @@ describe('StatusPanel (SPEC §11, R-MODE-1, R-LED-1, R-LED-3, R-ENTRY-1, R-ENTRY
     expect(summary.getByText('$1.20')).toBeTruthy();
     expect(summary.getByText('$25.00')).toBeTruthy();
 
-    // Positions: ticker, game, held quantity, stop reference B_entry, exit state, latched yes/no
+    // Positions: ticker, game, held quantity, stop reference B_entry (per-contract & total), exit state, latched yes/no
     const positions = within(screen.getByRole('region', { name: /Positions/ }));
     expect(positions.getByText('KXNBA-LAL-YES')).toBeTruthy();
     expect(positions.getByText('GAME-LAL-BOS')).toBeTruthy();
     expect(positions.getByText('6')).toBeTruthy();
+    expect(positions.getByText('$0.78')).toBeTruthy();
     expect(positions.getByText('$4.68')).toBeTruthy();
     expect(positions.getByText('NONE')).toBeTruthy();
     expect(positions.getByText('no')).toBeTruthy();
@@ -50,6 +51,7 @@ describe('StatusPanel (SPEC §11, R-MODE-1, R-LED-1, R-LED-3, R-ENTRY-1, R-ENTRY
     expect(positions.getByText('KXNBA-MIA-YES')).toBeTruthy();
     expect(positions.getByText('GAME-MIA-NYK')).toBeTruthy();
     expect(positions.getByText('4')).toBeTruthy();
+    expect(positions.getByText('$0.77')).toBeTruthy();
     expect(positions.getByText('$3.08')).toBeTruthy();
     expect(positions.getByText('BLOCKED_NO_BIDS')).toBeTruthy();
     expect(positions.getByText('yes')).toBeTruthy();

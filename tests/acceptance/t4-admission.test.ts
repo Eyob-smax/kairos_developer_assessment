@@ -103,7 +103,7 @@ describe('T4: concurrent admission, quota, pending slots, total and per-game exp
 
     // Protective latched exit on TB still sells even at 100 buys
     const exitRes = await h.dispatch(
-      makeBook({ ticker: 'TB', gameId: 'GB', yesBids: [[78, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 400 }),
+      makeBook({ ticker: 'TB', gameId: 'GB', seq: 2, yesBids: [[78, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 400 }),
     );
     expect(exitRes.commands).toHaveLength(1);
     expect(exitRes.commands[0]).toMatchObject({ type: 'PLACE_ORDER', orderId: 'TB-S-1', side: 'SELL', qty: 6, limitPriceCents: 76 });

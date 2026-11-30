@@ -83,11 +83,11 @@ describe('replay: fixtures/session.json deterministic execution (SPEC §11)', ()
       },
       events: [
         { type: 'SAVE_AND_RELOAD' },
-        { type: 'BOOK', id: 'b1', ticker: 'T1', gameId: 'G1', executedAtMs: t0, receivedAtMs: t0, yesBids: [[79, 10]], noBids: [[20, 10]] },
+        { type: 'BOOK', id: 'b1', ticker: 'T1', gameId: 'G1', seq: 1, executedAtMs: t0, receivedAtMs: t0, yesBids: [[79, 10]], noBids: [[20, 10]] },
         { type: 'TRADE', id: 't1', ticker: 'T1', gameId: 'G1', seq: 1, executedAtMs: t0, receivedAtMs: t0, priceCents: 79 },
         { type: 'TRADE', id: 't2', ticker: 'T1', gameId: 'G1', seq: 2, executedAtMs: t0 + 100, receivedAtMs: t0 + 100, priceCents: 80 },
         { type: 'OPERATOR', action: 'RESUME', receivedAtMs: t0 + 62_000 },
-        { type: 'BOOK', id: 'b2', ticker: 'T1', gameId: 'G1', executedAtMs: t0 + 62_000, receivedAtMs: t0 + 62_000, yesBids: [[79, 10]], noBids: [[20, 10]] },
+        { type: 'BOOK', id: 'b2', ticker: 'T1', gameId: 'G1', seq: 2, executedAtMs: t0 + 62_000, receivedAtMs: t0 + 62_000, yesBids: [[79, 10]], noBids: [[20, 10]] },
         { type: 'TRADE', id: 't3', ticker: 'T1', gameId: 'G1', seq: 3, executedAtMs: t0 + 62_000, receivedAtMs: t0 + 62_000, priceCents: 79 },
         { type: 'TRADE', id: 't4', ticker: 'T1', gameId: 'G1', seq: 4, executedAtMs: t0 + 62_100, receivedAtMs: t0 + 62_100, priceCents: 80 },
       ],
@@ -105,5 +105,45 @@ describe('replay: fixtures/session.json deterministic execution (SPEC §11)', ()
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('R-PERS-2 / SPEC §11: runReplay validates fixture shape (events array, known type, numeric receivedAtMs, sorted order)', async () => {
+    const t0 = 1_796_032_300_000;
+    await expect(
+      runReplay({ name: 'bad', description: 'bad', startMs: t0, script: {}, events: 'nope' as unknown as [] }),
+    ).rejects.toThrow(/events/);
+
+    await expect(
+      runReplay({
+        name: 'bad-type',
+        description: 'bad',
+        startMs: t0,
+        script: {},
+        events: [{ type: 'UNKNOWN_EVENT', receivedAtMs: t0 } as unknown as ReplayFixture['events'][number]],
+      }),
+    ).rejects.toThrow(/type/);
+
+    await expect(
+      runReplay({
+        name: 'bad-ts',
+        description: 'bad',
+        startMs: t0,
+        script: {},
+        events: [{ type: 'OPERATOR', action: 'PAUSE', receivedAtMs: 'later' as unknown as number }],
+      }),
+    ).rejects.toThrow(/receivedAtMs/);
+
+    await expect(
+      runReplay({
+        name: 'unsorted',
+        description: 'bad',
+        startMs: t0,
+        script: {},
+        events: [
+          { type: 'OPERATOR', action: 'PAUSE', receivedAtMs: t0 + 200 },
+          { type: 'OPERATOR', action: 'RESUME', receivedAtMs: t0 + 100 },
+        ],
+      }),
+    ).rejects.toThrow(/sorted|order|receivedAtMs/i);
   });
 });

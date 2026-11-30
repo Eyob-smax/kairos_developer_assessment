@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import sampleSnapshot from '../public/snapshot.json';
+import replaySnapshot from '../public/snapshot.json';
+import sampleSnapshot from './fixtures/snapshot.sample.json';
 import { formatCents, formatUtcIso, parseSnapshot } from '../src/snapshot.js';
 
 describe('formatCents (SPEC integer cents)', () => {
@@ -20,8 +21,8 @@ describe('formatUtcIso (SPEC §11)', () => {
   });
 });
 
-describe('parseSnapshot (SPEC §11, R-PERS-1, R-LOSS-1)', () => {
-  it('accepts the shipped public/snapshot.json sample (SPEC §11, R-PERS-1)', () => {
+describe('parseSnapshot (SPEC §11, R-PERS-1, R-LOSS-1, R-EXIT-1, R-EXIT-2)', () => {
+  it('accepts the dedicated test fixture snapshot.sample.json and fractional stopReferencePerContractCents (SPEC §11, R-PERS-1, R-EXIT-1)', () => {
     const result = parseSnapshot(sampleSnapshot);
     expect(result.ok).toBe(true);
     if (result.ok) {
@@ -29,7 +30,18 @@ describe('parseSnapshot (SPEC §11, R-PERS-1, R-LOSS-1)', () => {
       expect(result.snapshot.mode).toBe('LIVE');
       expect(result.snapshot.quota.filledBuysToday).toBe(6);
       expect(result.snapshot.positions).toHaveLength(2);
+      expect(result.snapshot.positions[0]?.stopReferenceTotalCents).toBe(468);
+      expect(result.snapshot.positions[0]?.stopReferencePerContractCents).toBe(78);
     }
+
+    const fractional = structuredClone(sampleSnapshot);
+    fractional.positions[0]!.stopReferencePerContractCents = 78.5;
+    expect(parseSnapshot(fractional).ok).toBe(true);
+  });
+
+  it('accepts the replay-generated public/snapshot.json (SPEC §11)', () => {
+    const result = parseSnapshot(replaySnapshot);
+    expect(result.ok).toBe(true);
   });
 
   it('accepts null dailyLoss.lossCents and empty collections (R-LOSS-1, SPEC §11)', () => {
@@ -123,5 +135,13 @@ describe('parseSnapshot (SPEC §11, R-PERS-1, R-LOSS-1)', () => {
     const badAudit = structuredClone(sampleSnapshot);
     badAudit.recentAudit[0]!.target = 'STAGING';
     expect(parseSnapshot(badAudit).ok).toBe(false);
+
+    const floatStopTotal = structuredClone(sampleSnapshot);
+    floatStopTotal.positions[0]!.stopReferenceTotalCents = 468.5;
+    expect(parseSnapshot(floatStopTotal).ok).toBe(false);
+
+    const negStopPerContract = structuredClone(sampleSnapshot);
+    negStopPerContract.positions[0]!.stopReferencePerContractCents = -1;
+    expect(parseSnapshot(negStopPerContract).ok).toBe(false);
   });
 });

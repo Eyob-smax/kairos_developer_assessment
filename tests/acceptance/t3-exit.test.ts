@@ -26,12 +26,13 @@ describe('T3: fixed stop, latching, retry timing, limit pricing, and oversell pr
       'T1-S-2': { fills: [{ qty: 4, priceCents: 83 }], outcome: 'TERMINAL' },
     });
 
-    // B_entry(6) = 6 * 79 = 474
-    expect(h.engine.snapshot().positions[0]?.stopReferenceCents).toBe(474);
+    // B_entry(6): total 474, per contract 79
+    expect(h.engine.snapshot().positions[0]?.stopReferenceTotalCents).toBe(474);
+    expect(h.engine.snapshot().positions[0]?.stopReferencePerContractCents).toBe(79);
 
     // Fresh YES 79 book: B(6) = 474 === B_entry(6) -> no exit
     const eqRes = await h.dispatch(
-      makeBook({ id: 'bk-eq', yesBids: [[79, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 500 }),
+      makeBook({ id: 'bk-eq', seq: 2, yesBids: [[79, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 500 }),
     );
     expect(eqRes.commands).toEqual([]);
     expect(h.engine.state().production.ledger.positions['T1']?.exitLatched).toBe(false);
@@ -39,7 +40,7 @@ describe('T3: fixed stop, latching, retry timing, limit pricing, and oversell pr
     // Fresh YES 78 book: B(6) = 468 < 474 -> stop latches, IOC SELL qty=6 @ 76 (78 - 2)
     // Script fills 2 @ 76 + TERMINAL at t + 1000
     const stopRes = await h.dispatch(
-      makeBook({ id: 'bk-stop', yesBids: [[78, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 1_000 }),
+      makeBook({ id: 'bk-stop', seq: 3, yesBids: [[78, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 1_000 }),
     );
     expect(stopRes.commands).toEqual([
       {
@@ -56,6 +57,14 @@ describe('T3: fixed stop, latching, retry timing, limit pricing, and oversell pr
       },
     ]);
     expect(stopRes.audit.some((a) => a.kind === 'STOP_TRIGGERED' && a.ticker === 'T1')).toBe(true);
+    const stopAudit = stopRes.audit.find((a) => a.kind === 'STOP_TRIGGERED' && a.ticker === 'T1');
+    expect(stopAudit?.detail).toMatchObject({
+      ownedQty: 6,
+      bCurrentCents: 468,
+      bEntryCents: 474,
+      bCurrentPerContractCents: 78,
+      bEntryPerContractCents: 79,
+    });
     expect(stopRes.audit.some((a) => a.kind === 'EXIT_BLOCKED' && a.reason === 'WAITING_RETRY')).toBe(true);
 
     const afterPartial = h.engine.state().production.ledger.positions['T1'];
@@ -66,7 +75,7 @@ describe('T3: fixed stop, latching, retry timing, limit pricing, and oversell pr
 
     // Rebound to 85 within 2s (t + 2999 = 1 ms before retry allowed) -> stays latched, WAITING_RETRY, no sell
     const reboundEarly = await h.dispatch(
-      makeBook({ id: 'bk-rebound-early', yesBids: [[85, 10]], noBids: [[15, 10]], executedAtMs: BASE_TIME_MS + 2_999 }),
+      makeBook({ id: 'bk-rebound-early', seq: 4, yesBids: [[85, 10]], noBids: [[15, 10]], executedAtMs: BASE_TIME_MS + 2_999 }),
     );
     expect(reboundEarly.commands).toEqual([]);
     expect(reboundEarly.audit.some((a) => a.kind === 'EXIT_BLOCKED' && a.reason === 'WAITING_RETRY')).toBe(true);
@@ -74,7 +83,7 @@ describe('T3: fixed stop, latching, retry timing, limit pricing, and oversell pr
 
     // >= 2s later (exactly t + 3000): next sell priced from fresh bid (85 - 2 = 83) for remaining qty 4 only
     const retryRes = await h.dispatch(
-      makeBook({ id: 'bk-rebound-retry', yesBids: [[85, 10]], noBids: [[15, 10]], executedAtMs: BASE_TIME_MS + 3_000 }),
+      makeBook({ id: 'bk-rebound-retry', seq: 5, yesBids: [[85, 10]], noBids: [[15, 10]], executedAtMs: BASE_TIME_MS + 3_000 }),
     );
     expect(retryRes.commands).toEqual([
       {
@@ -98,7 +107,7 @@ describe('T3: fixed stop, latching, retry timing, limit pricing, and oversell pr
     // 75 best bid -> limit 73
     const h75 = await enterPositionAt80WithYesBid79();
     const res75 = await h75.dispatch(
-      makeBook({ id: 'bk-75', yesBids: [[75, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 500 }),
+      makeBook({ id: 'bk-75', seq: 2, yesBids: [[75, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 500 }),
     );
     expect(res75.commands).toHaveLength(1);
     expect(res75.commands[0]).toMatchObject({ type: 'PLACE_ORDER', side: 'SELL', qty: 6, limitPriceCents: 73 });
@@ -106,7 +115,7 @@ describe('T3: fixed stop, latching, retry timing, limit pricing, and oversell pr
     // No YES bids -> stop latches (B(6)=0 < 474), blocked EXIT_BLOCKED_NO_BIDS, not sold
     const hNoBids = await enterPositionAt80WithYesBid79();
     const resNoBids = await hNoBids.dispatch(
-      makeBook({ id: 'bk-empty', yesBids: [], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 500 }),
+      makeBook({ id: 'bk-empty', seq: 2, yesBids: [], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 500 }),
     );
     expect(resNoBids.commands).toEqual([]);
     expect(resNoBids.audit.some((a) => a.kind === 'STOP_TRIGGERED')).toBe(true);
@@ -118,6 +127,7 @@ describe('T3: fixed stop, latching, retry timing, limit pricing, and oversell pr
     const resStale = await hNoBids.dispatch(
       makeBook({
         id: 'bk-stale',
+        seq: 3,
         yesBids: [[75, 10]],
         noBids: [[20, 10]],
         executedAtMs: BASE_TIME_MS + 600,
@@ -133,7 +143,7 @@ describe('T3: fixed stop, latching, retry timing, limit pricing, and oversell pr
     const hOver = await enterPositionAt80WithYesBid79();
     // Trigger sell of 6 (stays PENDING because no script for T1-S-1)
     await hOver.dispatch(
-      makeBook({ id: 'bk-sell', yesBids: [[78, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 500 }),
+      makeBook({ id: 'bk-sell', seq: 2, yesBids: [[78, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 500 }),
     );
     // Attempt an overfill of 7 on order qty 6
     const overRes = await hOver.dispatch(
@@ -162,7 +172,7 @@ describe('T3: fixed stop, latching, retry timing, limit pricing, and oversell pr
     await hOver.dispatch(makeFill({ fillId: 'ok-f1', orderId: 'T1-S-1', side: 'SELL', qty: 4, priceCents: 76, executedAtMs: BASE_TIME_MS + 700 }));
     await hOver.dispatch(makeOutcome('T1-S-1', 'TERMINAL', BASE_TIME_MS + 800));
     const nextSell = await hOver.dispatch(
-      makeBook({ id: 'bk-next', yesBids: [[77, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 2_800 }),
+      makeBook({ id: 'bk-next', seq: 3, yesBids: [[77, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 2_800 }),
     );
     expect(nextSell.commands).toHaveLength(1);
     expect(nextSell.commands[0]).toMatchObject({ type: 'PLACE_ORDER', side: 'SELL', qty: 2, limitPriceCents: 75 });
@@ -175,11 +185,11 @@ describe('T3: fixed stop, latching, retry timing, limit pricing, and oversell pr
 
     // Latch stop with YES 78 -> partial sell of 2, leaving 4 owned and latched
     await h.dispatch(
-      makeBook({ id: 'bk-latch', yesBids: [[78, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 500 }),
+      makeBook({ id: 'bk-latch', seq: 2, yesBids: [[78, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 500 }),
     );
 
     const saved = saveState(h.engine.state());
-    const loaded = loadState(saved);
+    const loaded = loadState(saved, BASE_TIME_MS + 2_600);
     const h2 = createHarness({
       startMs: BASE_TIME_MS + 2_600,
       state: loaded,
@@ -192,13 +202,14 @@ describe('T3: fixed stop, latching, retry timing, limit pricing, and oversell pr
     const posAfterLoad = h2.engine.state().production.ledger.positions['T1'];
     expect(posAfterLoad?.exitLatched).toBe(true);
     expect(posAfterLoad?.entryBook.yesBids).toEqual([[79, 10]]);
-    // B_entry(4) = 4 * 79 = 316
-    expect(h2.engine.snapshot().positions[0]?.stopReferenceCents).toBe(316);
+    // B_entry(4): total 316, per contract 79
+    expect(h2.engine.snapshot().positions[0]?.stopReferenceTotalCents).toBe(316);
+    expect(h2.engine.snapshot().positions[0]?.stopReferencePerContractCents).toBe(79);
 
     // Even after a rebound book at 86 (after RESUME & retry delay), latched exit still sells remaining 4 @ 84
     await h2.dispatch(makeOperator('RESUME', BASE_TIME_MS + 2_600));
     const sellAfterReload = await h2.dispatch(
-      makeBook({ id: 'bk-rebound', yesBids: [[86, 10]], noBids: [[14, 10]], executedAtMs: BASE_TIME_MS + 2_600 }),
+      makeBook({ id: 'bk-rebound', seq: 3, yesBids: [[86, 10]], noBids: [[14, 10]], executedAtMs: BASE_TIME_MS + 2_600 }),
     );
     expect(sellAfterReload.commands).toEqual([
       {
@@ -215,5 +226,48 @@ describe('T3: fixed stop, latching, retry timing, limit pricing, and oversell pr
       },
     ]);
     expect(h2.engine.state().production.ledger.positions['T1']).toBeUndefined();
+  });
+
+  it('R-EXIT-1, R-EXIT-2: stale or missing book on an unlatched position never triggers or latches stop (empty stale book stays unlatched); fractional stop reference per contract is exact', async () => {
+    const h = await enterPositionAt80WithYesBid79();
+
+    // Empty stale book (age 2001ms) on unlatched position: stored as newer book, but MUST NOT trigger or latch stop
+    const staleEmpty = await h.dispatch(
+      makeBook({
+        id: 'bk-stale-empty',
+        seq: 2,
+        yesBids: [],
+        noBids: [[20, 10]],
+        executedAtMs: BASE_TIME_MS + 100,
+        receivedAtMs: BASE_TIME_MS + 2_101,
+      }),
+    );
+    expect(staleEmpty.commands).toEqual([]);
+    expect(staleEmpty.audit.some((a) => a.kind === 'STOP_TRIGGERED')).toBe(false);
+    expect(staleEmpty.audit.some((a) => a.kind === 'EXIT_BLOCKED')).toBe(false);
+    const posAfterStale = h.engine.state().production.ledger.positions['T1'];
+    expect(posAfterStale?.exitLatched).toBe(false);
+    expect(posAfterStale?.exitState).toBe('NONE');
+
+    // Missing book on unlatched position (even during reconciliation) never latches or sells
+    const hMissing = createHarness({
+      script: {
+        'T1-B-1': { fills: [{ qty: 4, priceCents: 80 }], outcome: 'UNKNOWN' },
+      },
+    });
+    await hMissing.dispatch(makeBook({ id: 'bk-init', seq: 1, yesBids: [[79, 2], [78, 4]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS }));
+    await hMissing.dispatch(makeTrade({ seq: 1, priceCents: 79, executedAtMs: BASE_TIME_MS }));
+    await hMissing.dispatch(makeTrade({ seq: 2, priceCents: 80, executedAtMs: BASE_TIME_MS + 100 }));
+    // Fractional per-contract stop reference for q=4 into [[79, 2], [78, 4]] -> (2*79 + 2*78)/4 = 314 / 4 = 78.5
+    expect(hMissing.engine.snapshot().positions[0]?.stopReferenceTotalCents).toBe(314);
+    expect(hMissing.engine.snapshot().positions[0]?.stopReferencePerContractCents).toBe(78.5);
+
+    // Clear stored book and reconcile UNKNOWN -> TERMINAL: unlatched position does not trigger stop
+    const stateNoBook = hMissing.engine.state();
+    delete stateNoBook.production.books['T1'];
+    const hNoBook = createHarness({ startMs: BASE_TIME_MS + 200, state: stateNoBook });
+    const recNoBook = await hNoBook.dispatch(makeOutcome('T1-B-1', 'TERMINAL', BASE_TIME_MS + 200));
+    expect(recNoBook.commands).toEqual([]);
+    expect(hNoBook.engine.state().production.ledger.positions['T1']?.exitLatched).toBe(false);
   });
 });

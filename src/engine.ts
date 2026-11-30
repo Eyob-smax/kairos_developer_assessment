@@ -39,6 +39,7 @@ import type {
   EntryBlock,
   FillEvent,
   LedgerState,
+  Level,
   Mode,
   Ms,
   OperatorEvent,
@@ -53,10 +54,17 @@ import type {
   ValuationEvent,
 } from './types.js';
 
+export interface BookStreamState {
+  lastSeq: number;
+  lastExecutedAtMs: Ms;
+  seenBookIds: string[];
+}
+
 export interface Venue {
   ledger: LedgerState;
   signals: Record<string, SignalState>;
   books: Record<string, BookSnapshot & { ticker: string; gameId: string }>;
+  bookStreams: Record<string, BookStreamState>;
   entryBlocks: EntryBlock[];
 }
 
@@ -91,8 +99,31 @@ function makeVenue(config: Config, dayUtc: string): Venue {
     ledger: initialLedger(config, dayUtc),
     signals: {},
     books: {},
+    bookStreams: {},
     entryBlocks: [],
   };
+}
+
+function isValidBookLevel(level: Level): boolean {
+  return (
+    Array.isArray(level) &&
+    level.length === 2 &&
+    Number.isInteger(level[0]) &&
+    level[0] >= 1 &&
+    level[0] <= 99 &&
+    Number.isInteger(level[1]) &&
+    level[1] >= 0
+  );
+}
+
+function isValidBookEvent(event: BookEvent): boolean {
+  return (
+    Number.isInteger(event.seq) &&
+    Array.isArray(event.yesBids) &&
+    Array.isArray(event.noBids) &&
+    event.yesBids.every(isValidBookLevel) &&
+    event.noBids.every(isValidBookLevel)
+  );
 }
 
 function createInitialState(config: Config, nowMs: Ms): EngineState {
@@ -147,16 +178,22 @@ export class Engine {
     const reserved = reservedCents(ledger);
     const positions: SnapshotPosition[] = Object.values(ledger.positions)
       .sort((a, b) => (a.ticker < b.ticker ? -1 : a.ticker > b.ticker ? 1 : 0))
-      .map((pos) => ({
-        ticker: pos.ticker,
-        gameId: pos.gameId,
-        ownedQty: pos.ownedQty,
-        entryCostCents: pos.entryCostCents,
-        entryFeesCents: pos.entryFeesCents,
-        stopReferenceCents: grossProceeds(pos.entryBook.yesBids, pos.ownedQty),
-        exitLatched: pos.exitLatched,
-        exitState: pos.exitState,
-      }));
+      .map((pos) => {
+        const stopReferenceTotalCents = grossProceeds(pos.entryBook.yesBids, pos.ownedQty);
+        // R-EXIT-1/2: report both integer total G_entry(q) and per-contract B_entry(q) = G_entry(q) / q.
+        const stopReferencePerContractCents = pos.ownedQty > 0 ? stopReferenceTotalCents / pos.ownedQty : 0;
+        return {
+          ticker: pos.ticker,
+          gameId: pos.gameId,
+          ownedQty: pos.ownedQty,
+          entryCostCents: pos.entryCostCents,
+          entryFeesCents: pos.entryFeesCents,
+          stopReferenceTotalCents,
+          stopReferencePerContractCents,
+          exitLatched: pos.exitLatched,
+          exitState: pos.exitState,
+        };
+      });
 
     return {
       schemaVersion: 1,
@@ -323,10 +360,13 @@ export class Engine {
   }
 
   private getOrCreateSignal(venue: Venue, ticker: string): SignalState {
-    if (!Object.hasOwn(venue.signals, ticker)) {
-      venue.signals[ticker] = initialSignalState(ticker);
+    const existing = Object.hasOwn(venue.signals, ticker) ? venue.signals[ticker] : undefined;
+    if (existing) {
+      return existing;
     }
-    return venue.signals[ticker]!;
+    const created = initialSignalState(ticker);
+    venue.signals[ticker] = created;
+    return created;
   }
 
   private startTickerCooldown(
@@ -506,30 +546,43 @@ export class Engine {
       limitPriceCents: planRes.plan.limitPriceCents,
       qty: planRes.plan.qty,
     };
+    await this.submitPlaceOrder(venue, target, cmd, now, commandsThisCall, auditThisCall);
+  }
+
+  private async submitPlaceOrder(
+    venue: Venue,
+    target: CommandTarget,
+    cmd: PlaceOrderCommand,
+    now: Ms,
+    commandsThisCall: Command[],
+    auditThisCall: AuditEntry[],
+  ): Promise<void> {
     this.emit(cmd, now, commandsThisCall, auditThisCall);
 
     try {
       await this.adapter.submit(cmd);
     } catch (err) {
-      // Adapter rejection releases reservation via TERMINAL zero-fill and starts cooldown.
+      // Adapter rejection reconciles via TERMINAL zero-fill (releasing buy reservation / setting sell retry).
       const out = applyOutcome(
         venue.ledger,
-        { type: 'ORDER_OUTCOME', orderId, status: 'TERMINAL', receivedAtMs: now },
+        { type: 'ORDER_OUTCOME', orderId: cmd.orderId, status: 'TERMINAL', receivedAtMs: now },
         now,
         this.config,
       );
       venue.ledger = out.ledger;
       this.recordAudit(now, 'OUTCOME_APPLIED', target, auditThisCall, {
-        ticker: event.ticker,
+        ticker: cmd.ticker,
         reason: 'ADAPTER_REJECTED',
         detail: {
-          orderId,
+          orderId: cmd.orderId,
           status: 'TERMINAL',
           releasedCents: out.releasedCents,
           error: err instanceof Error ? err.message : String(err),
         },
       });
-      this.startTickerCooldown(venue, event.ticker, target, now, 'ADAPTER_REJECTED', auditThisCall);
+      if (out.zeroFillBuy) {
+        this.startTickerCooldown(venue, cmd.ticker, target, now, 'ADAPTER_REJECTED', auditThisCall);
+      }
     }
   }
 
@@ -540,28 +593,53 @@ export class Engine {
     auditThisCall: AuditEntry[],
   ): Promise<void> {
     const { target, venue } = this.activeVenue();
-    const existing = Object.hasOwn(venue.books, event.ticker) ? venue.books[event.ticker] : undefined;
+    const stream = Object.hasOwn(venue.bookStreams, event.ticker) ? venue.bookStreams[event.ticker] : undefined;
 
-    // R-ORDER-3: ignore duplicate book id or older executedAtMs
-    if (existing) {
-      if (existing.id === event.id) {
-        this.recordAudit(now, 'EVENT_REJECTED', target, auditThisCall, {
-          ticker: event.ticker,
-          reason: 'DUPLICATE',
-          detail: { bookId: event.id },
-        });
-        return;
-      }
-      if (event.executedAtMs < existing.executedAtMs) {
-        this.recordAudit(now, 'EVENT_REJECTED', target, auditThisCall, {
-          ticker: event.ticker,
-          reason: 'OUT_OF_ORDER',
-          detail: { bookId: event.id, executedAtMs: event.executedAtMs, latestExecutedAtMs: existing.executedAtMs },
-        });
-        return;
-      }
+    // R-ORDER-3: validate FUTURE -> DUPLICATE -> OUT_OF_ORDER -> INVALID_BOOK; never replace stored book on reject.
+    if (event.executedAtMs > now) {
+      this.recordAudit(now, 'EVENT_REJECTED', target, auditThisCall, {
+        ticker: event.ticker,
+        reason: 'FUTURE',
+        detail: { bookId: event.id, seq: event.seq, executedAtMs: event.executedAtMs, nowMs: now },
+      });
+      return;
+    }
+    if (stream?.seenBookIds.includes(event.id)) {
+      this.recordAudit(now, 'EVENT_REJECTED', target, auditThisCall, {
+        ticker: event.ticker,
+        reason: 'DUPLICATE',
+        detail: { bookId: event.id },
+      });
+      return;
+    }
+    if (stream && (event.seq <= stream.lastSeq || event.executedAtMs < stream.lastExecutedAtMs)) {
+      this.recordAudit(now, 'EVENT_REJECTED', target, auditThisCall, {
+        ticker: event.ticker,
+        reason: 'OUT_OF_ORDER',
+        detail: {
+          bookId: event.id,
+          seq: event.seq,
+          lastSeq: stream.lastSeq,
+          executedAtMs: event.executedAtMs,
+          latestExecutedAtMs: stream.lastExecutedAtMs,
+        },
+      });
+      return;
+    }
+    if (!isValidBookEvent(event)) {
+      this.recordAudit(now, 'EVENT_REJECTED', target, auditThisCall, {
+        ticker: event.ticker,
+        reason: 'INVALID_BOOK',
+        detail: { bookId: event.id, seq: event.seq },
+      });
+      return;
     }
 
+    venue.bookStreams[event.ticker] = {
+      lastSeq: event.seq,
+      lastExecutedAtMs: event.executedAtMs,
+      seenBookIds: stream ? [...stream.seenBookIds, event.id] : [event.id],
+    };
     venue.books[event.ticker] = {
       id: event.id,
       ticker: event.ticker,
@@ -581,13 +659,17 @@ export class Engine {
     // R-EXIT-1..3: evaluate stop only on fresh book when not yet latched
     if (!pos.exitLatched && freshness(event.executedAtMs, now, this.config.maxBookAgeMs) === 'FRESH') {
       if (stopTriggered(event.yesBids, pos.entryBook.yesBids, pos.ownedQty)) {
+        const gCurrent = grossProceeds(event.yesBids, pos.ownedQty);
+        const gEntry = grossProceeds(pos.entryBook.yesBids, pos.ownedQty);
         venue.ledger = latchExit(venue.ledger, event.ticker, now);
         this.recordAudit(now, 'STOP_TRIGGERED', target, auditThisCall, {
           ticker: event.ticker,
           detail: {
             ownedQty: pos.ownedQty,
-            bCurrentCents: grossProceeds(event.yesBids, pos.ownedQty),
-            bEntryCents: grossProceeds(pos.entryBook.yesBids, pos.ownedQty),
+            bCurrentCents: gCurrent,
+            bEntryCents: gEntry,
+            bCurrentPerContractCents: gCurrent / pos.ownedQty,
+            bEntryPerContractCents: gEntry / pos.ownedQty,
           },
         });
       }
@@ -693,28 +775,7 @@ export class Engine {
       limitPriceCents,
       qty: pos.ownedQty,
     };
-    this.emit(cmd, now, commandsThisCall, auditThisCall);
-
-    try {
-      await this.adapter.submit(cmd);
-    } catch (err) {
-      const out = applyOutcome(
-        venue.ledger,
-        { type: 'ORDER_OUTCOME', orderId, status: 'TERMINAL', receivedAtMs: now },
-        now,
-        this.config,
-      );
-      venue.ledger = out.ledger;
-      this.recordAudit(now, 'OUTCOME_APPLIED', target, auditThisCall, {
-        ticker,
-        reason: 'ADAPTER_REJECTED',
-        detail: {
-          orderId,
-          status: 'TERMINAL',
-          error: err instanceof Error ? err.message : String(err),
-        },
-      });
-    }
+    await this.submitPlaceOrder(venue, target, cmd, now, commandsThisCall, auditThisCall);
   }
 
   private async handleFill(
@@ -724,6 +785,17 @@ export class Engine {
     auditThisCall: AuditEntry[],
   ): Promise<void> {
     const owner = this.venueForOrder(event.orderId);
+    // R-ORDER-5, R-FRESH-1: reject FUTURE fills before mutating ledger.
+    if (event.executedAtMs > now) {
+      const active = owner ?? this.activeVenue();
+      const order = owner ? owner.venue.ledger.orders[event.orderId] : undefined;
+      this.recordAudit(now, 'FILL_IGNORED', active.target, auditThisCall, {
+        ticker: order?.ticker,
+        reason: 'FUTURE',
+        detail: { fillId: event.fillId, orderId: event.orderId, executedAtMs: event.executedAtMs },
+      });
+      return;
+    }
     if (!owner) {
       const active = this.activeVenue();
       const res = applyFill(active.venue.ledger, event, this.config);
@@ -748,7 +820,10 @@ export class Engine {
       return;
     }
 
-    const order = venue.ledger.orders[event.orderId]!;
+    const order = Object.hasOwn(venue.ledger.orders, event.orderId) ? venue.ledger.orders[event.orderId] : undefined;
+    if (!order) {
+      throw new Error(`Order missing after APPLIED fill: ${event.orderId}`);
+    }
     this.recordAudit(now, 'FILL_APPLIED', target, auditThisCall, {
       ticker: order.ticker,
       detail: {
@@ -808,7 +883,10 @@ export class Engine {
       return;
     }
 
-    const order = venue.ledger.orders[event.orderId]!;
+    const order = Object.hasOwn(venue.ledger.orders, event.orderId) ? venue.ledger.orders[event.orderId] : undefined;
+    if (!order) {
+      throw new Error(`Order missing after APPLIED outcome: ${event.orderId}`);
+    }
     this.recordAudit(now, 'OUTCOME_APPLIED', target, auditThisCall, {
       ticker: order.ticker,
       detail: {
@@ -862,7 +940,21 @@ export class Engine {
         reason,
       };
       this.emit(cmd, now, commandsThisCall, auditThisCall);
-      await this.adapter.submit(cmd);
+      try {
+        await this.adapter.submit(cmd);
+      } catch (err) {
+        // R-MODE-8: failed cancel submission is audited and does not abort remaining cancels.
+        this.recordAudit(now, 'COMMAND_FAILED', 'PRODUCTION', auditThisCall, {
+          ticker: order.ticker,
+          reason: 'ADAPTER_REJECTED',
+          detail: {
+            commandId: cmd.commandId,
+            type: cmd.type,
+            orderId: order.orderId,
+            error: err instanceof Error ? err.message : String(err),
+          },
+        });
+      }
     }
   }
 
@@ -943,7 +1035,7 @@ export class Engine {
       }
 
       case 'SET_MODE': {
-        // R-MODE-6
+        // R-MODE-6, R-MODE-6a
         const nextMode = event.mode;
         if (!nextMode) {
           this.recordAudit(now, 'OPERATOR_REJECTED', 'PRODUCTION', auditThisCall, {
@@ -958,14 +1050,14 @@ export class Engine {
           });
           return;
         }
-        if (nextMode === 'LIVE' && this.innerState.riskHalted) {
+        if (nextMode === mode) {
+          return;
+        }
+        if (this.innerState.riskHalted && nextMode !== 'OFF') {
           this.recordAudit(now, 'OPERATOR_REJECTED', 'PRODUCTION', auditThisCall, {
             reason: 'RISK_HALTED',
             detail: { from: mode, to: nextMode },
           });
-          return;
-        }
-        if (nextMode === mode) {
           return;
         }
         if (nextMode === 'EXIT_ONLY') {
@@ -985,17 +1077,39 @@ export class Engine {
     }
   }
 
+  /** R-ORDER-5: apply idempotent VALUATION / ALLOCATION update and evaluate loss once per id. */
+  private async applyProductionLossEvent(
+    event: ValuationEvent | AllocationEvent,
+    now: Ms,
+    commandsThisCall: Command[],
+    auditThisCall: AuditEntry[],
+    apply: (ledger: LedgerState) => LedgerState,
+  ): Promise<void> {
+    const prod = this.innerState.production;
+    if (prod.ledger.processedEventIds.includes(event.id)) {
+      this.recordAudit(now, 'EVENT_REJECTED', 'PRODUCTION', auditThisCall, {
+        reason: 'DUPLICATE',
+        detail: { eventType: event.type, id: event.id },
+      });
+      return;
+    }
+    const nextLedger = apply(prod.ledger);
+    prod.ledger = {
+      ...nextLedger,
+      processedEventIds: [...nextLedger.processedEventIds, event.id],
+    };
+    await this.evaluateLossRule(now, commandsThisCall, auditThisCall);
+  }
+
   private async handleValuation(
     event: ValuationEvent,
     now: Ms,
     commandsThisCall: Command[],
     auditThisCall: AuditEntry[],
   ): Promise<void> {
-    this.innerState.production.ledger = setNetLiquidation(
-      this.innerState.production.ledger,
-      event.netLiquidationCents,
+    await this.applyProductionLossEvent(event, now, commandsThisCall, auditThisCall, (ledger) =>
+      setNetLiquidation(ledger, event.netLiquidationCents),
     );
-    await this.evaluateLossRule(now, commandsThisCall, auditThisCall);
   }
 
   private async handleAllocation(
@@ -1004,8 +1118,9 @@ export class Engine {
     commandsThisCall: Command[],
     auditThisCall: AuditEntry[],
   ): Promise<void> {
-    this.innerState.production.ledger = applyAllocation(this.innerState.production.ledger, event);
-    await this.evaluateLossRule(now, commandsThisCall, auditThisCall);
+    await this.applyProductionLossEvent(event, now, commandsThisCall, auditThisCall, (ledger) =>
+      applyAllocation(ledger, event),
+    );
   }
 
   /** R-LOSS-1..3: evaluate daily loss on production ledger; halt is permanent. */

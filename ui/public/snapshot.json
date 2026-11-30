@@ -29,7 +29,8 @@
       "ownedQty": 6,
       "entryCostCents": 480,
       "entryFeesCents": 6,
-      "stopReferenceCents": 474,
+      "stopReferenceTotalCents": 474,
+      "stopReferencePerContractCents": 79,
       "exitLatched": false,
       "exitState": "NONE"
     }
@@ -151,7 +152,9 @@
       "detail": {
         "ownedQty": 4,
         "bCurrentCents": 308,
-        "bEntryCents": 316
+        "bEntryCents": 316,
+        "bCurrentPerContractCents": 77,
+        "bEntryPerContractCents": 79
       }
     },
     {

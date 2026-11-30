@@ -279,6 +279,67 @@ describe('signal state machine (SPEC §2, §3)', () => {
     expect(freshBoundary.decision).toEqual({ kind: 'CROSSING' });
   });
 
+  it('R-ORDER-4, R-ORDER-2: rejects prices outside integer 1..99 with INVALID_PRICE before DUPLICATE, leaving state unchanged; 1 and 99 are valid', () => {
+    const s0 = initialSignalState(TICKER);
+    const { state: sArmed } = onTrade(
+      s0,
+      makeTrade({ id: 't-1', seq: 1, priceCents: 1, executedAtMs: T0 }),
+      makeCtx({ nowMs: T0 }),
+      DEFAULT_CONFIG,
+    );
+    expect(sArmed.armedUntilMs).toBe(T0 + 60_000);
+    const snap = structuredClone(sArmed);
+
+    // 0c trade does not arm (even on fresh state) and returns INVALID_PRICE
+    const zeroUnarmed = onTrade(
+      s0,
+      makeTrade({ id: 't-0', seq: 1, priceCents: 0, executedAtMs: T0 }),
+      makeCtx({ nowMs: T0 }),
+      DEFAULT_CONFIG,
+    );
+    expect(zeroUnarmed.decision).toEqual({ kind: 'REJECTED', reason: 'INVALID_PRICE' });
+    expect(zeroUnarmed.state).toEqual(s0);
+
+    // 100c trade while armed does not cross and returns INVALID_PRICE
+    const hundredArmed = onTrade(
+      sArmed,
+      makeTrade({ id: 't-100', seq: 2, priceCents: 100, executedAtMs: T0 + 100 }),
+      makeCtx({ nowMs: T0 + 100 }),
+      DEFAULT_CONFIG,
+    );
+    expect(hundredArmed.decision).toEqual({ kind: 'REJECTED', reason: 'INVALID_PRICE' });
+    expect(hundredArmed.state).toEqual(snap);
+
+    // Non-integer price -> INVALID_PRICE
+    const frac = onTrade(
+      sArmed,
+      makeTrade({ id: 't-frac', seq: 2, priceCents: 79.5, executedAtMs: T0 + 100 }),
+      makeCtx({ nowMs: T0 + 100 }),
+      DEFAULT_CONFIG,
+    );
+    expect(frac.decision).toEqual({ kind: 'REJECTED', reason: 'INVALID_PRICE' });
+    expect(frac.state).toEqual(snap);
+
+    // INVALID_PRICE takes precedence over DUPLICATE (reusing id 't-1')
+    const invalidOverDup = onTrade(
+      sArmed,
+      makeTrade({ id: 't-1', seq: 1, priceCents: 0, executedAtMs: T0 }),
+      makeCtx({ nowMs: T0 }),
+      DEFAULT_CONFIG,
+    );
+    expect(invalidOverDup.decision).toEqual({ kind: 'REJECTED', reason: 'INVALID_PRICE' });
+    expect(invalidOverDup.state).toEqual(snap);
+
+    // 99c crosses validly when armed
+    const ninetyNine = onTrade(
+      sArmed,
+      makeTrade({ id: 't-99', seq: 2, priceCents: 99, executedAtMs: T0 + 100 }),
+      makeCtx({ nowMs: T0 + 100 }),
+      DEFAULT_CONFIG,
+    );
+    expect(ninetyNine.decision).toEqual({ kind: 'CROSSING' });
+  });
+
   it('R-SIG-2, R-SIG-7: lows while contractActive are ignored for arming but update lastPriceCents', () => {
     const s0 = initialSignalState(TICKER);
     const { state: s1, decision: d1 } = onTrade(

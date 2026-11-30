@@ -35,9 +35,11 @@ describe('T5: UNKNOWN submission, save/load, recoveryHold, reconciliation, and U
     try {
       const filePath = join(dir, 'state.json');
       saveStateToFile(filePath, h1.engine.state());
-      const loaded = loadStateFromFile(filePath);
+      const reloadAtMs = BASE_TIME_MS + 1_000;
+      const loaded = loadStateFromFile(filePath, reloadAtMs);
       expect(loaded.recoveryHold).toBe(true);
       expect(loaded.audit.at(-1)?.kind).toBe('STATE_LOADED');
+      expect(loaded.audit.at(-1)?.atMs).toBe(reloadAtMs);
 
       const h2 = createHarness({ startMs: BASE_TIME_MS + 1_000, state: loaded });
       // No order resent on load
@@ -57,7 +59,7 @@ describe('T5: UNKNOWN submission, save/load, recoveryHold, reconciliation, and U
       // Even after RESUME, no re-entry on T1 while T1-B-1 is UNKNOWN
       await h2.dispatch(makeOperator('RESUME', BASE_TIME_MS + 1_200));
       expect(h2.engine.snapshot().recoveryHold).toBe(false);
-      await h2.dispatch(makeBook({ ticker: 'T1', gameId: 'G1', yesBids: [[79, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 1_200 }));
+      await h2.dispatch(makeBook({ ticker: 'T1', gameId: 'G1', seq: 2, yesBids: [[79, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 1_200 }));
       await h2.dispatch(makeTrade({ ticker: 'T1', gameId: 'G1', seq: 3, priceCents: 79, executedAtMs: BASE_TIME_MS + 1_200 }));
       await h2.dispatch(makeTrade({ ticker: 'T1', gameId: 'G1', seq: 4, priceCents: 80, executedAtMs: BASE_TIME_MS + 1_300 }));
       expect(h2.adapter.submitted).toEqual([]);
@@ -105,7 +107,7 @@ describe('T5: UNKNOWN submission, save/load, recoveryHold, reconciliation, and U
 
     // Trigger stop -> emits T1-S-1, scripted UNKNOWN
     const sell1 = await h1.dispatch(
-      makeBook({ id: 'bk-stop', yesBids: [[78, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 500 }),
+      makeBook({ id: 'bk-stop', seq: 2, yesBids: [[78, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 500 }),
     );
     expect(sell1.commands).toHaveLength(1);
     expect(h1.engine.state().production.ledger.orders['T1-S-1']?.status).toBe('UNKNOWN');
@@ -113,13 +115,13 @@ describe('T5: UNKNOWN submission, save/load, recoveryHold, reconciliation, and U
 
     // Another book event -> blocked, no duplicate sell
     const blockedBook = await h1.dispatch(
-      makeBook({ id: 'bk-2', yesBids: [[75, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 3_000 }),
+      makeBook({ id: 'bk-2', seq: 3, yesBids: [[75, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 3_000 }),
     );
     expect(blockedBook.commands).toEqual([]);
     expect(blockedBook.audit.some((a) => a.kind === 'EXIT_BLOCKED' && a.reason === 'EXIT_BLOCKED_UNKNOWN_ORDER')).toBe(true);
 
     // Save -> Load -> RESUME -> another book event -> still blocked, no duplicate sell
-    const loaded = loadState(saveState(h1.engine.state()));
+    const loaded = loadState(saveState(h1.engine.state()), BASE_TIME_MS + 3_500);
     const h2 = createHarness({
       startMs: BASE_TIME_MS + 3_500,
       state: loaded,
@@ -129,7 +131,7 @@ describe('T5: UNKNOWN submission, save/load, recoveryHold, reconciliation, and U
     });
     await h2.dispatch(makeOperator('RESUME', BASE_TIME_MS + 3_500));
     const afterReloadBook = await h2.dispatch(
-      makeBook({ id: 'bk-3', yesBids: [[74, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 4_000 }),
+      makeBook({ id: 'bk-3', seq: 4, yesBids: [[74, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 4_000 }),
     );
     expect(afterReloadBook.commands).toEqual([]);
     expect(afterReloadBook.audit.some((a) => a.kind === 'EXIT_BLOCKED' && a.reason === 'EXIT_BLOCKED_UNKNOWN_ORDER')).toBe(true);
@@ -138,15 +140,42 @@ describe('T5: UNKNOWN submission, save/load, recoveryHold, reconciliation, and U
     // Reconcile T1-S-1 with zero fill + TERMINAL -> enters WAITING_RETRY, then 2s later T1-S-2 sells
     await h2.dispatch(makeOutcome('T1-S-1', 'TERMINAL', BASE_TIME_MS + 4_100));
     const retrySell = await h2.dispatch(
-      makeBook({ id: 'bk-4', yesBids: [[76, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 6_100 }),
+      makeBook({ id: 'bk-4', seq: 5, yesBids: [[76, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 6_100 }),
     );
     expect(retrySell.commands).toHaveLength(1);
     expect(retrySell.commands[0]).toMatchObject({ type: 'PLACE_ORDER', orderId: 'T1-S-2', side: 'SELL', qty: 6, limitPriceCents: 74 });
     expect(h2.engine.state().production.ledger.positions['T1']).toBeUndefined();
   });
 
-  it('R-PERS-1: loadState rejects invalid JSON or unsupported schemaVersion', () => {
-    expect(() => loadState('not-json')).toThrow();
-    expect(() => loadState(JSON.stringify({ schemaVersion: 2 }))).toThrow(/schemaVersion/i);
+  it('R-PERS-2: loadState rejects invalid JSON, bad schemaVersion, and malformed nested fields with path in error message', () => {
+    expect(() => loadState('not-json', BASE_TIME_MS)).toThrow();
+    expect(() => loadState(JSON.stringify({ schemaVersion: 2 }), BASE_TIME_MS)).toThrow(/schemaVersion/i);
+
+    const h = createHarness();
+    const valid = JSON.parse(saveState(h.engine.state())) as Record<string, unknown>;
+
+    const badCash = structuredClone(valid) as { production: { ledger: { cashCents: unknown } } };
+    badCash.production.ledger.cashCents = 500.5;
+    expect(() => loadState(JSON.stringify(badCash), BASE_TIME_MS)).toThrow(/production\.ledger\.cashCents/);
+
+    const badProcessedEvents = structuredClone(valid) as { demo: { ledger: { processedEventIds: unknown } } };
+    badProcessedEvents.demo.ledger.processedEventIds = 'not-array';
+    expect(() => loadState(JSON.stringify(badProcessedEvents), BASE_TIME_MS)).toThrow(/demo\.ledger\.processedEventIds/);
+
+    const badOrders = structuredClone(valid) as { production: { ledger: { orders: unknown } } };
+    badOrders.production.ledger.orders = { O1: { orderId: 'O1', qty: 'bad' } };
+    expect(() => loadState(JSON.stringify(badOrders), BASE_TIME_MS)).toThrow(/production\.ledger\.orders\.O1/);
+
+    const badPositions = structuredClone(valid) as { production: { ledger: { positions: unknown } } };
+    badPositions.production.ledger.positions = { P1: { ticker: 'P1', ownedQty: 1.5 } };
+    expect(() => loadState(JSON.stringify(badPositions), BASE_TIME_MS)).toThrow(/production\.ledger\.positions\.P1/);
+
+    const badSignals = structuredClone(valid) as { production: { signals: unknown } };
+    badSignals.production.signals = { T1: { ticker: 123 } };
+    expect(() => loadState(JSON.stringify(badSignals), BASE_TIME_MS)).toThrow(/production\.signals\.T1/);
+
+    const badBooks = structuredClone(valid) as { production: { books: unknown } };
+    badBooks.production.books = { T1: { id: 'b1' } };
+    expect(() => loadState(JSON.stringify(badBooks), BASE_TIME_MS)).toThrow(/production\.books\.T1/);
   });
 });

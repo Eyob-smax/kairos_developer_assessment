@@ -74,7 +74,7 @@ describe('T6: modes, operator actions, write isolation, and permanent loss halt'
     const offCmdsBefore = hOff.engine.commandLog().length;
 
     // Book that triggers stop -> latched, but sell is suppressed in OFF
-    const offStopBook = await hOff.dispatch(makeBook({ id: 'bk-stop', yesBids: [[77, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 300 }));
+    const offStopBook = await hOff.dispatch(makeBook({ id: 'bk-stop', seq: 2, yesBids: [[77, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 300 }));
     expect(offStopBook.commands).toEqual([]);
     expect(offStopBook.audit.some((a) => a.kind === 'COMMAND_SUPPRESSED')).toBe(true);
     await hOff.dispatch(makeOperator('PAUSE', BASE_TIME_MS + 400));
@@ -110,7 +110,22 @@ describe('T6: modes, operator actions, write isolation, and permanent loss halt'
         qty: 6,
       },
     ]);
-    await hDemo.dispatch(makeBook({ id: 'bk-demo-stop', yesBids: [[78, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 300 }));
+    const demoSell = await hDemo.dispatch(makeBook({ id: 'bk-demo-stop', seq: 2, yesBids: [[78, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 300 }));
+    expect(demoSell.commands).toEqual([
+      {
+        type: 'PLACE_ORDER',
+        commandId: 'cmd-2',
+        target: 'DEMO',
+        orderId: 'DEMO-T1-S-1',
+        ticker: 'T1',
+        gameId: 'G1',
+        side: 'SELL',
+        tif: 'IOC',
+        limitPriceCents: 76,
+        qty: 6,
+      },
+    ]);
+    expect(hDemo.engine.state().demo.ledger.positions['T1']).toBeUndefined();
     // Production ledger untouched, zero PRODUCTION commands ever emitted
     expect(hDemo.engine.state().production.ledger.cashCents).toBe(50_000);
     expect(hDemo.engine.state().production.ledger.filledBuysToday).toBe(0);
@@ -145,7 +160,7 @@ describe('T6: modes, operator actions, write isolation, and permanent loss halt'
     ]);
 
     // In STOPPING, latched stop does not sell and new crossing does not buy
-    const stopBook = await hStop2.dispatch(makeBook({ id: 'bk-s', yesBids: [[70, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 300 }));
+    const stopBook = await hStop2.dispatch(makeBook({ id: 'bk-s', seq: 2, yesBids: [[70, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 300 }));
     expect(stopBook.commands).toEqual([]);
     expect(stopBook.audit.some((a) => a.kind === 'COMMAND_SUPPRESSED')).toBe(true);
 
@@ -213,12 +228,12 @@ describe('T6: modes, operator actions, write isolation, and permanent loss halt'
     await hHalt.dispatch(makeOutcome('T3-B-1', 'TERMINAL', BASE_TIME_MS + 350));
 
     // Untriggered position T1 at fresh YES 79 book is NOT sold
-    const t1Hold = await hHalt.dispatch(makeBook({ ticker: 'T1', gameId: 'G1', yesBids: [[79, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 400 }));
+    const t1Hold = await hHalt.dispatch(makeBook({ ticker: 'T1', gameId: 'G1', seq: 2, yesBids: [[79, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 400 }));
     expect(t1Hold.commands).toEqual([]);
     expect(hHalt.engine.state().production.ledger.positions['T1']?.ownedQty).toBe(6);
 
     // Latched stop on T2 DOES sell in EXIT_ONLY despite riskHalted
-    const t2Sell = await hHalt.dispatch(makeBook({ ticker: 'T2', gameId: 'G2', yesBids: [[77, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 500 }));
+    const t2Sell = await hHalt.dispatch(makeBook({ ticker: 'T2', gameId: 'G2', seq: 2, yesBids: [[77, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 500 }));
     expect(t2Sell.commands).toEqual([
       {
         type: 'PLACE_ORDER',
@@ -236,7 +251,7 @@ describe('T6: modes, operator actions, write isolation, and permanent loss halt'
     expect(hHalt.engine.state().production.ledger.positions['T2']).toBeUndefined();
 
     // Save -> Load -> RESUME: riskHalted survives, EXIT_ONLY stays EXIT_ONLY, SET_MODE LIVE rejected
-    const hHalt2 = createHarness({ startMs: BASE_TIME_MS + 600, state: loadState(saveState(hHalt.engine.state())) });
+    const hHalt2 = createHarness({ startMs: BASE_TIME_MS + 600, state: loadState(saveState(hHalt.engine.state()), BASE_TIME_MS + 600) });
     await hHalt2.dispatch(makeOperator('RESUME', BASE_TIME_MS + 600));
     expect(hHalt2.engine.state().riskHalted).toBe(true);
     expect(hHalt2.engine.state().recoveryHold).toBe(false);
@@ -275,5 +290,33 @@ describe('T6: modes, operator actions, write isolation, and permanent loss halt'
       expect(hm.engine.state().mode).toBe(keptMode);
       expect(hm.adapter.submitted).toEqual([]);
     }
+  });
+
+  it('R-MODE-6a: while riskHalted, SET_MODE from OFF or STOPPING to EXIT_ONLY/LIVE/STOPPING is rejected RISK_HALTED; OFF and same-mode no-op are allowed', async () => {
+    for (const startMode of ['OFF', 'STOPPING'] as const) {
+      const state = makeBaseState(undefined, BASE_TIME_MS, { mode: startMode, riskHalted: true });
+      const h = createHarness({ state });
+
+      for (const forbiddenTarget of ['EXIT_ONLY', 'LIVE', 'DEMO'] as const) {
+        const res = await h.dispatch(makeOperator('SET_MODE', BASE_TIME_MS + 10, forbiddenTarget));
+        expect(res.audit.some((a) => a.kind === 'OPERATOR_REJECTED' && a.reason === 'RISK_HALTED')).toBe(true);
+        expect(h.engine.state().mode).toBe(startMode);
+      }
+
+      // Same-mode SET_MODE is a no-op (not rejected)
+      const noopRes = await h.dispatch(makeOperator('SET_MODE', BASE_TIME_MS + 20, startMode));
+      expect(noopRes.audit.some((a) => a.kind === 'OPERATOR_REJECTED')).toBe(false);
+      expect(h.engine.state().mode).toBe(startMode);
+    }
+
+    // From STOPPING (halted), SET_MODE OFF is allowed; from OFF (halted), SET_MODE STOPPING is rejected
+    const hStop = createHarness({ state: makeBaseState(undefined, BASE_TIME_MS, { mode: 'STOPPING', riskHalted: true }) });
+    const toOff = await hStop.dispatch(makeOperator('SET_MODE', BASE_TIME_MS + 30, 'OFF'));
+    expect(toOff.audit.some((a) => a.kind === 'MODE_CHANGED')).toBe(true);
+    expect(hStop.engine.state().mode).toBe('OFF');
+
+    const toStopping = await hStop.dispatch(makeOperator('SET_MODE', BASE_TIME_MS + 40, 'STOPPING'));
+    expect(toStopping.audit.some((a) => a.kind === 'OPERATOR_REJECTED' && a.reason === 'RISK_HALTED')).toBe(true);
+    expect(hStop.engine.state().mode).toBe('OFF');
   });
 });

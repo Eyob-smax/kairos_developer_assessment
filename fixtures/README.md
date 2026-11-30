@@ -38,6 +38,7 @@ npm run replay -- <fixture.json> [--out <dir>] [--ui]
 - `script` (`Record<orderId, { fills: Array<{ qty, priceCents }>, outcome: "TERMINAL" | "UNKNOWN" | null, reject?: boolean }>`): Deterministic exchange responses keyed by `orderId`.
 - `events` (`Array<EngineEvent | { type: "SAVE_AND_RELOAD", receivedAtMs?: number }>`): Sorted non-decreasingly by `receivedAtMs`.
   - Standard `EngineEvent` types: `TRADE`, `BOOK`, `FILL`, `ORDER_OUTCOME`, `OPERATOR`, `VALUATION`, `ALLOCATION`.
+  - `BOOK` events include a strictly increasing per-ticker integer `seq` (as well as `id`, `ticker`, `gameId`, `executedAtMs`, `receivedAtMs`, `yesBids`, `noBids`) per `R-ORDER-3`; level prices must be integers in `1..99` and quantities non-negative integers.
   - Pseudo-event `{ "type": "SAVE_AND_RELOAD" }` round-trips state through `saveState`/`loadState` (setting `recoveryHold: true` and auditing `STATE_LOADED`) and reconstructs `Engine`.
 
 ## Outputs

@@ -8,17 +8,18 @@ import { makeConfig } from './config.js';
 import { Engine, type EngineState } from './engine.js';
 import { initialLedger } from './ledger.js';
 import { loadState, saveState } from './persistence.js';
-import type {
-  AuditEntry,
-  Cents,
-  Command,
-  Config,
-  EngineEvent,
-  Mode,
-  Ms,
-  Order,
-  Position,
-  Snapshot,
+import {
+  MODES,
+  type AuditEntry,
+  type Cents,
+  type Command,
+  type Config,
+  type EngineEvent,
+  type Mode,
+  type Ms,
+  type Order,
+  type Position,
+  type Snapshot,
 } from './types.js';
 
 export interface ReplaySeed {
@@ -100,8 +101,8 @@ function buildSeededState(fixture: ReplayFixture, config: Config): EngineState |
     mode: initialMode ?? 'LIVE',
     riskHalted: seed?.riskHalted ?? false,
     recoveryHold: seed?.recoveryHold ?? false,
-    production: { ledger: prodLedger, signals: {}, books: {}, entryBlocks: [] },
-    demo: { ledger: initialLedger(config, day), signals: {}, books: {}, entryBlocks: [] },
+    production: { ledger: prodLedger, signals: {}, books: {}, bookStreams: {}, entryBlocks: [] },
+    demo: { ledger: initialLedger(config, day), signals: {}, books: {}, bookStreams: {}, entryBlocks: [] },
     orderCounters: {},
     commandSeq: 0,
     auditSeq: 0,
@@ -115,12 +116,81 @@ function writeJsonFile(filePath: string, data: unknown): void {
   writeFileSync(filePath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
 }
 
-export function loadFixtureFile(fixturePath: string): ReplayFixture {
-  const raw = readFileSync(fixturePath, 'utf8');
-  return JSON.parse(raw) as ReplayFixture;
+const KNOWN_EVENT_TYPES = new Set([
+  'TRADE',
+  'BOOK',
+  'FILL',
+  'ORDER_OUTCOME',
+  'OPERATOR',
+  'VALUATION',
+  'ALLOCATION',
+  'SAVE_AND_RELOAD',
+]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-export async function runReplay(fixture: ReplayFixture, opts: ReplayOptions = {}): Promise<ReplayOutput> {
+/** R-PERS-2 / SPEC §11: validate replay fixture shape and sorted event timestamps. */
+function validateFixture(raw: unknown): ReplayFixture {
+  if (!isRecord(raw)) {
+    throw new Error('Invalid ReplayFixture: expected JSON object');
+  }
+  if (typeof raw.name !== 'string' || raw.name.length === 0) {
+    throw new Error('Invalid ReplayFixture: name must be a non-empty string');
+  }
+  if (typeof raw.description !== 'string') {
+    throw new Error('Invalid ReplayFixture: description must be a string');
+  }
+  if (typeof raw.startMs !== 'number' || !Number.isSafeInteger(raw.startMs)) {
+    throw new Error('Invalid ReplayFixture: startMs must be an integer');
+  }
+  if (raw.initialMode !== undefined && (typeof raw.initialMode !== 'string' || !MODES.includes(raw.initialMode as Mode))) {
+    throw new Error(`Invalid ReplayFixture: unknown initialMode ${String(raw.initialMode)}`);
+  }
+  if (raw.seed !== undefined && !isRecord(raw.seed)) {
+    throw new Error('Invalid ReplayFixture: seed must be an object');
+  }
+  if (raw.script !== undefined && !isRecord(raw.script)) {
+    throw new Error('Invalid ReplayFixture: script must be an object');
+  }
+  if (!Array.isArray(raw.events)) {
+    throw new Error('Invalid ReplayFixture: events must be an array');
+  }
+
+  let prevMs = raw.startMs;
+  for (let i = 0; i < raw.events.length; i += 1) {
+    const ev = raw.events[i];
+    if (!isRecord(ev)) {
+      throw new Error(`Invalid ReplayFixture at events[${i}]: expected object`);
+    }
+    if (typeof ev.type !== 'string' || !KNOWN_EVENT_TYPES.has(ev.type)) {
+      throw new Error(`Invalid ReplayFixture at events[${i}].type: unknown event type ${String(ev.type)}`);
+    }
+    if (ev.type === 'SAVE_AND_RELOAD' && ev.receivedAtMs === undefined) {
+      continue;
+    }
+    if (typeof ev.receivedAtMs !== 'number' || !Number.isSafeInteger(ev.receivedAtMs)) {
+      throw new Error(`Invalid ReplayFixture at events[${i}].receivedAtMs: expected integer`);
+    }
+    if (ev.receivedAtMs < prevMs) {
+      throw new Error(
+        `Invalid ReplayFixture at events[${i}].receivedAtMs: events must be sorted (${ev.receivedAtMs} < ${prevMs})`,
+      );
+    }
+    prevMs = ev.receivedAtMs;
+  }
+
+  return raw as unknown as ReplayFixture;
+}
+
+export function loadFixtureFile(fixturePath: string): ReplayFixture {
+  const raw = readFileSync(fixturePath, 'utf8');
+  return validateFixture(JSON.parse(raw) as unknown);
+}
+
+export async function runReplay(fixtureInput: ReplayFixture, opts: ReplayOptions = {}): Promise<ReplayOutput> {
+  const fixture = validateFixture(fixtureInput);
   const config = makeConfig(
     fixture.seed?.openingCashCents ?? 50_000,
     fixture.seed?.openingEquityCents ?? 50_000,
@@ -151,7 +221,7 @@ export async function runReplay(fixture: ReplayFixture, opts: ReplayOptions = {}
         clock.set(event.receivedAtMs);
       }
       const saved = saveState(engine.state());
-      const loaded = loadState(saved);
+      const loaded = loadState(saved, clock.nowMs());
       engine = new Engine({ config, clock, adapter, state: loaded });
       continue;
     }

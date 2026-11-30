@@ -55,7 +55,8 @@ describe('T2: sizing, entryBook capture, depth guards, and frozen D/maxBuyDebit 
         ownedQty: 6,
         entryCostCents: 480,
         entryFeesCents: 6,
-        stopReferenceCents: 474,
+        stopReferenceTotalCents: 474,
+        stopReferencePerContractCents: 79,
         exitLatched: false,
         exitState: 'NONE',
       },
@@ -109,7 +110,7 @@ describe('T2: sizing, entryBook capture, depth guards, and frozen D/maxBuyDebit 
     await h.dispatch(makeTrade({ ticker: 'T1', gameId: 'G1', seq: 2, priceCents: 80, executedAtMs: BASE_TIME_MS + 100 }));
 
     // Trigger exit on T1 via lower YES bid, then sell fills at 90c (fee 6 -> proceeds 540 - 6 = 534)
-    await h.dispatch(makeBook({ ticker: 'T1', gameId: 'G1', yesBids: [[78, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 500 }));
+    await h.dispatch(makeBook({ ticker: 'T1', gameId: 'G1', seq: 2, yesBids: [[78, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 500 }));
 
     // Large external allocation deposit (+$5000 = +500_000c)
     await h.dispatch(makeAllocation(500_000, BASE_TIME_MS + 1_000));

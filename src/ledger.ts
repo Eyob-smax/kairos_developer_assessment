@@ -57,6 +57,7 @@ export function initialLedger(config: Config, dayUtc: string): LedgerState {
     orders: {},
     positions: {},
     processedFillIds: [],
+    processedEventIds: [],
   };
 }
 
@@ -391,7 +392,7 @@ function applySellFill(
 
 /** R-LED-2/3/6/7/8/11. */
 export function applyFill(ledger: LedgerState, fill: FillEvent, config: Config): ApplyFillOutput {
-  // R-LED-6: validation order: INVALID_FILL -> DUPLICATE_FILL -> UNKNOWN_ORDER -> SIDE_MISMATCH -> OVERFILL
+  // R-LED-6: validation order: INVALID_FILL -> DUPLICATE_FILL -> UNKNOWN_ORDER -> SIDE_MISMATCH -> TERMINAL_ORDER -> OVERFILL -> PRICE_OUTSIDE_LIMIT -> FEE_MISMATCH
   if (!isValidFill(fill)) {
     return rejectedFill(ledger, 'INVALID_FILL');
   }
@@ -405,8 +406,20 @@ export function applyFill(ledger: LedgerState, fill: FillEvent, config: Config):
   if (fill.side !== order.side) {
     return rejectedFill(ledger, 'SIDE_MISMATCH');
   }
+  if (order.status === 'TERMINAL') {
+    return rejectedFill(ledger, 'TERMINAL_ORDER');
+  }
   if (order.filledQty + fill.qty > order.qty) {
     return rejectedFill(ledger, 'OVERFILL');
+  }
+  if (
+    (order.side === 'BUY' && fill.priceCents > order.limitPriceCents) ||
+    (order.side === 'SELL' && fill.priceCents < order.limitPriceCents)
+  ) {
+    return rejectedFill(ledger, 'PRICE_OUTSIDE_LIMIT');
+  }
+  if (fill.feeCents !== fill.qty * config.feePerContractCents) {
+    return rejectedFill(ledger, 'FEE_MISMATCH');
   }
 
   const nextOrders: Record<string, Order> = { ...ledger.orders };

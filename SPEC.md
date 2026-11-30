@@ -48,8 +48,15 @@ Derived percentages are computed from D/E0 with integer math (`Math.floor(D * pc
   `executedAtMs < lastExecutedAtMs` is `OUT_OF_ORDER`.
 - **R-ORDER-2** Rejected trades (FUTURE / STALE / DUPLICATE / OUT_OF_ORDER) never arm,
   never cross, and never change signal state. Each produces an audit entry with its reason.
-- **R-ORDER-3** Books per ticker: a book with `executedAtMs` older than the latest stored
-  book for that ticker is ignored (`OUT_OF_ORDER`); duplicate book `id` is ignored.
+- **R-ORDER-3** Books are a per-ticker stream with `seq` (brief §3 Book shape). In order:
+  `executedAtMs > now` ⇒ `FUTURE`; an `id` already seen on that ticker ⇒ `DUPLICATE`;
+  `seq <= lastBookSeq` or `executedAtMs < lastBookExecutedAtMs` ⇒ `OUT_OF_ORDER`; any level
+  with a price outside integer 1..99 or a qty that is not a non-negative integer ⇒
+  `INVALID_BOOK`. Rejected books are audited and never replace the stored book. A stale book
+  may be stored (it is newer) but is never used for entries, stops or exit pricing.
+- **R-ORDER-4** Trades with a price outside integer 1..99 are rejected `INVALID_PRICE`.
+- **R-ORDER-5** FILL events with `executedAtMs > now` are rejected `FUTURE`. ALLOCATION and
+  VALUATION events are idempotent by `id`: a repeated id is audited and changes nothing.
 
 ## 3. Entry signal (brief §2 "Entry signal and one-shot submission") — `src/signal.ts`
 
@@ -57,7 +64,8 @@ Per-ticker state machine driven by **accepted** trades only.
 
 - **R-SIG-1** An accepted trade with `priceCents <= 79` arms the ticker until
   `trade.executedAtMs + armWindowMs` (inclusive), **if eligible**.
-- **R-SIG-2** Eligible = not in cooldown (`now < cooldownUntilMs` means in cooldown) and
+- **R-SIG-2** Eligible = not in cooldown (a trade with `executedAtMs < cooldownUntilMs` is
+  inside cooldown) and
   the ticker has no active intent/position (engine passes `contractActive`).
   Lows observed while ineligible do not arm.
 - **R-SIG-3** A newer qualifying low while armed and eligible renews the arm from the newer
@@ -129,8 +137,13 @@ normalize by sorting, drop levels with qty ≤ 0).
   UNKNOWN keeps reservation, slot and contract activity; it blocks re-entry and blocks
   any new sell on that ticker until a TERMINAL outcome reconciles it.
 - **R-LED-6** Fills are idempotent by `fillId`: a duplicate fillId changes nothing (audit
-  `DUPLICATE_FILL`). A fill for an unknown orderId, or one that would push filledQty above
-  the order qty, is rejected with an audit anomaly and changes nothing.
+  `DUPLICATE_FILL`). Also rejected with an audit anomaly, changing nothing: unknown orderId
+  (`UNKNOWN_ORDER`), side mismatch, a fill that would push filledQty above the order qty
+  (`OVERFILL`), a fill on an order already TERMINAL (`TERMINAL_ORDER` — a terminal outcome
+  is final; a late fill is a reconciliation anomaly to investigate, not ownership to book
+  silently), a BUY priced above its limit or a SELL priced below its limit
+  (`PRICE_OUTSIDE_LIMIT`), and `feeCents !== qty × feePerContractCents` (`FEE_MISMATCH`,
+  the mock fee rule is deterministic).
 - **R-LED-7** An acknowledgement / order id alone is not a fill. Only Fill events move cash
   or positions.
 - **R-LED-8** Sell fill of k @ p fee f: `cash += k*p - f`; owned -= k; remaining entryCost
@@ -146,11 +159,16 @@ normalize by sorting, drop levels with qty ≤ 0).
 
 ## 6. Exits (brief §3 "Fixed stop and local mock execution")
 
-- **R-EXIT-1** `B(q)` = gross proceeds selling q into the **current fresh** book's YES bids
-  best-first; unfillable remainder contributes 0. Stale/missing book ⇒ no evaluation
-  (never treated as a zero mark).
+- **R-EXIT-1** Brief: "B(q) is gross proceeds available through current YES depth divided by
+  verified owned q" — a per-contract value. `G(q)` = gross proceeds (integer cents) selling q
+  into the **current fresh** book's YES bids best-first; unfillable remainder contributes 0;
+  `B(q) = G(q) / q`. Stale/missing book ⇒ no evaluation (never treated as a zero mark).
 - **R-EXIT-2** Stop triggers iff `B(q) < B_entry(q)` (q = currently owned qty, B_entry from
-  the stored entry book). Equality does not trigger. Entry fees do not enter the comparison.
+  the stored entry book). Both sides divide by the same q, so the code compares the integer
+  totals `G_current(q) < G_entry(q)` — exact, no rounding. Equality does not trigger. Entry
+  fees do not enter the comparison. The snapshot reports the stop reference both ways:
+  `stopReferenceTotalCents = G_entry(q)` and `stopReferencePerContractCents = G_entry(q)/q`
+  (e.g. 474¢ total for q=6 → 79¢ per contract, the brief's "B_entry = 79¢").
 - **R-EXIT-3** Once triggered the exit is **latched** forever (survives rebounds, partial
   sales, save/load).
 - **R-EXIT-4** Each permitted sell: IOC SELL, limit = `max(1, freshBestYesBid - 2)`,
@@ -187,6 +205,11 @@ Modes: `LIVE | EXIT_ONLY | OFF | DEMO | STOPPING`.
   production order); OFF, DEMO, STOPPING unchanged.
 - **R-MODE-5** `RESUME`: clears `recoveryHold`; if mode is EXIT_ONLY and not riskHalted →
   LIVE. Never clears `riskHalted`. OFF/DEMO/STOPPING unchanged. **[ASSUMPTION]**
+- **R-MODE-6a** While `riskHalted`, `SET_MODE` may only target OFF (or the current mode as a
+  no-op); every other target is rejected `RISK_HALTED`, so OFF/DEMO/STOPPING never gain
+  write permission through it.
+- **R-MODE-8** A failed CANCEL submission is audited (`COMMAND_FAILED`) and does not stop the
+  remaining cancels of the same PAUSE/STOP/halt.
 - **R-MODE-6** `SET_MODE` (simulation setup only; fixtures/tests use it to reach a mode):
   any → OFF allowed; DEMO → anything other than OFF rejected (`DEMO_ISOLATION`);
   → LIVE rejected while riskHalted (`RISK_HALTED`). **[ASSUMPTION]**
@@ -209,7 +232,10 @@ Modes: `LIVE | EXIT_ONLY | OFF | DEMO | STOPPING`.
   orders incl. UNKNOWN, reservations, positions incl. entryBook and exitLatched,
   riskHalted, mode, counters, processed fill ids, id counters, audit seq) to JSON with
   `schemaVersion: 1`. Writes are atomic (temp file + rename).
-- **R-PERS-2** `loadState` restores exactly, then sets `recoveryHold = true`.
+- **R-PERS-2** `loadState(json, nowMs)` validates the structure (schemaVersion, mode, both
+  venues' ledger numbers/orders/positions, signals, books) and throws a clear error on a
+  malformed file instead of loading it; then restores exactly, sets `recoveryHold = true`
+  and audits `STATE_LOADED` at `nowMs`.
   Restart never resubmits orders. New entries require `RESUME`.
 - **R-PERS-3** Order ids are deterministic (`<ticker>-B-<n>` / `<ticker>-S-<n>`, counter
   persisted) so they are stable across save/load.
@@ -218,7 +244,7 @@ Modes: `LIVE | EXIT_ONLY | OFF | DEMO | STOPPING`.
 
 ```
 TRADE      {type, id, ticker, gameId, seq, executedAtMs, receivedAtMs, priceCents}
-BOOK       {type, id, ticker, gameId, executedAtMs, receivedAtMs, yesBids, noBids}
+BOOK       {type, id, ticker, gameId, seq, executedAtMs, receivedAtMs, yesBids, noBids}
 FILL       {type, fillId, orderId, side, qty, priceCents, feeCents, executedAtMs, receivedAtMs}
 ORDER_OUTCOME {type, orderId, status: 'TERMINAL'|'UNKNOWN', receivedAtMs}
 OPERATOR   {type, action: 'PAUSE'|'STOP'|'RESUME'|'SET_MODE', mode?, receivedAtMs}

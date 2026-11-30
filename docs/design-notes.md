@@ -3,7 +3,7 @@
 <!-- NOTE-A: needs source PDF -->
 ## Note A: Requirement Review & Owner Questions
 
-**Source PDF availability:** `Kairos_Developer_Assessment_Candidate.pdf` (the Scenario 1 PDF) was not present in this worktree, so no numerical contradiction from that PDF is quoted or invented here. Per the brief, this repository implements page 2's authoritative profile (`D = E0 = 50000¢`, `1% maxBuyDebit = 500¢`, `5% lossHalt = 2500¢`, `20% totalExposureCap = 10000¢`, `2% perGameExposureCap = 1000¢`, `20` contract slots, `100` filled buys/day; `SPEC.md` §1, `src/config.ts`).
+**Source PDF availability:** the brief (`Kairos_Developer_Assessment_Candidate.pdf`) refers to an "attached Scenario 1 PDF" as background. That attachment was not part of the package this prototype was built from, so no numerical contradiction from it is quoted or invented here; this section is limited to ambiguities in the brief itself. Per the brief, this repository implements page 2's authoritative profile (`D = E0 = 50000¢`, `1% maxBuyDebit = 500¢`, `5% lossHalt = 2500¢`, `20% totalExposureCap = 10000¢`, `2% perGameExposureCap = 1000¢`, `20` contract slots, `100` filled buys/day; `SPEC.md` §1, `src/config.ts`).
 
 **Brief / spec ambiguities recorded as `[ASSUMPTION]` or design choices in `SPEC.md`:**
 

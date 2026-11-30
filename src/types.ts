@@ -27,6 +27,8 @@ export interface BookEvent {
   id: string;
   ticker: string;
   gameId: string;
+  /** Per-ticker book stream sequence (R-ORDER-3). */
+  seq: number;
   executedAtMs: Ms;
   receivedAtMs: Ms;
   yesBids: Level[];
@@ -151,7 +153,7 @@ export interface Config {
 // Signal (SPEC §3) — src/signal.ts
 // ---------------------------------------------------------------------------
 
-export type TradeRejectReason = 'FUTURE' | 'STALE' | 'DUPLICATE' | 'OUT_OF_ORDER';
+export type TradeRejectReason = 'FUTURE' | 'STALE' | 'DUPLICATE' | 'OUT_OF_ORDER' | 'INVALID_PRICE';
 
 export interface SignalState {
   ticker: string;
@@ -317,6 +319,8 @@ export interface LedgerState {
   orders: Record<string, Order>;
   positions: Record<string, Position>;
   processedFillIds: string[];
+  /** Ids of applied ALLOCATION / VALUATION events, for idempotency (R-ORDER-5). */
+  processedEventIds: string[];
 }
 
 export type FillResult =
@@ -325,7 +329,10 @@ export type FillResult =
   | 'UNKNOWN_ORDER'
   | 'OVERFILL'
   | 'SIDE_MISMATCH'
-  | 'INVALID_FILL';
+  | 'INVALID_FILL'
+  | 'TERMINAL_ORDER'
+  | 'PRICE_OUTSIDE_LIMIT'
+  | 'FEE_MISMATCH';
 
 export interface ApplyFillOutput {
   ledger: LedgerState;
@@ -361,6 +368,7 @@ export type AuditKind =
   | 'ENTRY_ADMITTED'
   | 'COMMAND_EMITTED'
   | 'COMMAND_SUPPRESSED'
+  | 'COMMAND_FAILED'
   | 'FILL_APPLIED'
   | 'FILL_IGNORED'
   | 'OUTCOME_APPLIED'
@@ -400,8 +408,10 @@ export interface SnapshotPosition {
   ownedQty: number;
   entryCostCents: Cents;
   entryFeesCents: Cents;
-  /** B_entry(ownedQty) — the fixed stop reference. */
-  stopReferenceCents: Cents;
+  /** G_entry(ownedQty): entry-book gross proceeds for the owned qty (R-EXIT-2). */
+  stopReferenceTotalCents: Cents;
+  /** B_entry(q) = G_entry(q) / q, per contract; may be fractional (R-EXIT-1). */
+  stopReferencePerContractCents: number;
   exitLatched: boolean;
   exitState: ExitState;
 }

@@ -1,0 +1,454 @@
+{
+  "schemaVersion": 1,
+  "generatedAtMs": 1796032212000,
+  "mode": "EXIT_ONLY",
+  "riskHalted": false,
+  "recoveryHold": false,
+  "cash": {
+    "cashCents": 49502,
+    "reservedCents": 0,
+    "freeCashCents": 49502
+  },
+  "quota": {
+    "filledBuysToday": 2,
+    "pendingEntrySlots": 0,
+    "max": 100
+  },
+  "exposure": {
+    "totalCents": 486,
+    "capCents": 10000
+  },
+  "dailyLoss": {
+    "lossCents": 24,
+    "haltAtCents": 2500
+  },
+  "positions": [
+    {
+      "ticker": "KXNBA-MIA-YES",
+      "gameId": "GAME-MIA-NYK",
+      "ownedQty": 6,
+      "entryCostCents": 480,
+      "entryFeesCents": 6,
+      "stopReferenceTotalCents": 474,
+      "stopReferencePerContractCents": 79,
+      "exitLatched": false,
+      "exitState": "NONE"
+    }
+  ],
+  "openOrders": [],
+  "entryBlocks": [
+    {
+      "ticker": "KXNBA-GSW-YES",
+      "reason": "ASK_ABOVE_CAP",
+      "detail": "best YES ask 84c > cap 80c",
+      "atMs": 1796032208500
+    }
+  ],
+  "recentAudit": [
+    {
+      "seq": 1,
+      "atMs": 1796032202500,
+      "kind": "EVENT_REJECTED",
+      "target": "PRODUCTION",
+      "ticker": "KXNBA-LAL-YES",
+      "reason": "STALE",
+      "detail": {
+        "tradeId": "lal-tr-stale",
+        "seq": 2,
+        "executedAtMs": 1796032200200
+      }
+    },
+    {
+      "seq": 2,
+      "atMs": 1796032203200,
+      "kind": "ARMED",
+      "target": "PRODUCTION",
+      "ticker": "KXNBA-LAL-YES",
+      "detail": {
+        "armedUntilMs": 1796032263200,
+        "renewed": false,
+        "priceCents": 78
+      }
+    },
+    {
+      "seq": 3,
+      "atMs": 1796032203500,
+      "kind": "CROSSING",
+      "target": "PRODUCTION",
+      "ticker": "KXNBA-LAL-YES",
+      "detail": {
+        "priceCents": 80
+      }
+    },
+    {
+      "seq": 4,
+      "atMs": 1796032203500,
+      "kind": "ENTRY_ADMITTED",
+      "target": "PRODUCTION",
+      "ticker": "KXNBA-LAL-YES",
+      "detail": {
+        "orderId": "KXNBA-LAL-YES-B-1",
+        "qty": 6,
+        "limitPriceCents": 80,
+        "reservationCents": 486,
+        "bEntryCents": 474
+      }
+    },
+    {
+      "seq": 5,
+      "atMs": 1796032203500,
+      "kind": "COMMAND_EMITTED",
+      "target": "PRODUCTION",
+      "ticker": "KXNBA-LAL-YES",
+      "detail": {
+        "commandId": "cmd-1",
+        "type": "PLACE_ORDER",
+        "orderId": "KXNBA-LAL-YES-B-1"
+      }
+    },
+    {
+      "seq": 6,
+      "atMs": 1796032203500,
+      "kind": "FILL_APPLIED",
+      "target": "PRODUCTION",
+      "ticker": "KXNBA-LAL-YES",
+      "detail": {
+        "fillId": "KXNBA-LAL-YES-B-1-f1",
+        "orderId": "KXNBA-LAL-YES-B-1",
+        "side": "BUY",
+        "qty": 4,
+        "priceCents": 80,
+        "feeCents": 4,
+        "quotaCounted": true,
+        "positionClosed": false
+      }
+    },
+    {
+      "seq": 7,
+      "atMs": 1796032203500,
+      "kind": "LOSS_UNEVALUATED",
+      "target": "PRODUCTION"
+    },
+    {
+      "seq": 8,
+      "atMs": 1796032203500,
+      "kind": "OUTCOME_APPLIED",
+      "target": "PRODUCTION",
+      "ticker": "KXNBA-LAL-YES",
+      "detail": {
+        "orderId": "KXNBA-LAL-YES-B-1",
+        "status": "TERMINAL",
+        "releasedCents": 162,
+        "zeroFillBuy": false,
+        "positionClosed": false
+      }
+    },
+    {
+      "seq": 9,
+      "atMs": 1796032205500,
+      "kind": "STOP_TRIGGERED",
+      "target": "PRODUCTION",
+      "ticker": "KXNBA-LAL-YES",
+      "detail": {
+        "ownedQty": 4,
+        "bCurrentCents": 308,
+        "bEntryCents": 316,
+        "bCurrentPerContractCents": 77,
+        "bEntryPerContractCents": 79
+      }
+    },
+    {
+      "seq": 10,
+      "atMs": 1796032205500,
+      "kind": "COMMAND_EMITTED",
+      "target": "PRODUCTION",
+      "ticker": "KXNBA-LAL-YES",
+      "detail": {
+        "commandId": "cmd-2",
+        "type": "PLACE_ORDER",
+        "orderId": "KXNBA-LAL-YES-S-1"
+      }
+    },
+    {
+      "seq": 11,
+      "atMs": 1796032205500,
+      "kind": "FILL_APPLIED",
+      "target": "PRODUCTION",
+      "ticker": "KXNBA-LAL-YES",
+      "detail": {
+        "fillId": "KXNBA-LAL-YES-S-1-f1",
+        "orderId": "KXNBA-LAL-YES-S-1",
+        "side": "SELL",
+        "qty": 2,
+        "priceCents": 75,
+        "feeCents": 2,
+        "quotaCounted": false,
+        "positionClosed": false
+      }
+    },
+    {
+      "seq": 12,
+      "atMs": 1796032205500,
+      "kind": "LOSS_UNEVALUATED",
+      "target": "PRODUCTION"
+    },
+    {
+      "seq": 13,
+      "atMs": 1796032205500,
+      "kind": "OUTCOME_APPLIED",
+      "target": "PRODUCTION",
+      "ticker": "KXNBA-LAL-YES",
+      "detail": {
+        "orderId": "KXNBA-LAL-YES-S-1",
+        "status": "TERMINAL",
+        "releasedCents": 0,
+        "zeroFillBuy": false,
+        "positionClosed": false
+      }
+    },
+    {
+      "seq": 14,
+      "atMs": 1796032205500,
+      "kind": "EXIT_BLOCKED",
+      "target": "PRODUCTION",
+      "ticker": "KXNBA-LAL-YES",
+      "reason": "WAITING_RETRY",
+      "detail": {
+        "nextSellNotBeforeMs": 1796032207500,
+        "nowMs": 1796032205500
+      }
+    },
+    {
+      "seq": 15,
+      "atMs": 1796032206500,
+      "kind": "EXIT_BLOCKED",
+      "target": "PRODUCTION",
+      "ticker": "KXNBA-LAL-YES",
+      "reason": "WAITING_RETRY",
+      "detail": {
+        "nextSellNotBeforeMs": 1796032207500,
+        "nowMs": 1796032206500
+      }
+    },
+    {
+      "seq": 16,
+      "atMs": 1796032207600,
+      "kind": "COMMAND_EMITTED",
+      "target": "PRODUCTION",
+      "ticker": "KXNBA-LAL-YES",
+      "detail": {
+        "commandId": "cmd-3",
+        "type": "PLACE_ORDER",
+        "orderId": "KXNBA-LAL-YES-S-2"
+      }
+    },
+    {
+      "seq": 17,
+      "atMs": 1796032207600,
+      "kind": "FILL_APPLIED",
+      "target": "PRODUCTION",
+      "ticker": "KXNBA-LAL-YES",
+      "detail": {
+        "fillId": "KXNBA-LAL-YES-S-2-f1",
+        "orderId": "KXNBA-LAL-YES-S-2",
+        "side": "SELL",
+        "qty": 2,
+        "priceCents": 83,
+        "feeCents": 2,
+        "quotaCounted": false,
+        "positionClosed": false
+      }
+    },
+    {
+      "seq": 18,
+      "atMs": 1796032207600,
+      "kind": "LOSS_UNEVALUATED",
+      "target": "PRODUCTION"
+    },
+    {
+      "seq": 19,
+      "atMs": 1796032207600,
+      "kind": "OUTCOME_APPLIED",
+      "target": "PRODUCTION",
+      "ticker": "KXNBA-LAL-YES",
+      "detail": {
+        "orderId": "KXNBA-LAL-YES-S-2",
+        "status": "TERMINAL",
+        "releasedCents": 0,
+        "zeroFillBuy": false,
+        "positionClosed": true
+      }
+    },
+    {
+      "seq": 20,
+      "atMs": 1796032207600,
+      "kind": "POSITION_CLOSED",
+      "target": "PRODUCTION",
+      "ticker": "KXNBA-LAL-YES",
+      "detail": {
+        "orderId": "KXNBA-LAL-YES-S-2"
+      }
+    },
+    {
+      "seq": 21,
+      "atMs": 1796032207600,
+      "kind": "COOLDOWN_STARTED",
+      "target": "PRODUCTION",
+      "ticker": "KXNBA-LAL-YES",
+      "reason": "POSITION_CLOSED",
+      "detail": {
+        "cooldownUntilMs": 1796032267600
+      }
+    },
+    {
+      "seq": 22,
+      "atMs": 1796032208200,
+      "kind": "ARMED",
+      "target": "PRODUCTION",
+      "ticker": "KXNBA-GSW-YES",
+      "detail": {
+        "armedUntilMs": 1796032268200,
+        "renewed": false,
+        "priceCents": 78
+      }
+    },
+    {
+      "seq": 23,
+      "atMs": 1796032208500,
+      "kind": "CROSSING",
+      "target": "PRODUCTION",
+      "ticker": "KXNBA-GSW-YES",
+      "detail": {
+        "priceCents": 80
+      }
+    },
+    {
+      "seq": 24,
+      "atMs": 1796032208500,
+      "kind": "ENTRY_SKIPPED",
+      "target": "PRODUCTION",
+      "ticker": "KXNBA-GSW-YES",
+      "reason": "ASK_ABOVE_CAP",
+      "detail": {
+        "detail": "best YES ask 84c > cap 80c"
+      }
+    },
+    {
+      "seq": 25,
+      "atMs": 1796032208500,
+      "kind": "COOLDOWN_STARTED",
+      "target": "PRODUCTION",
+      "ticker": "KXNBA-GSW-YES",
+      "reason": "ASK_ABOVE_CAP",
+      "detail": {
+        "cooldownUntilMs": 1796032268500
+      }
+    },
+    {
+      "seq": 26,
+      "atMs": 1796032210200,
+      "kind": "ARMED",
+      "target": "PRODUCTION",
+      "ticker": "KXNBA-MIA-YES",
+      "detail": {
+        "armedUntilMs": 1796032270200,
+        "renewed": false,
+        "priceCents": 79
+      }
+    },
+    {
+      "seq": 27,
+      "atMs": 1796032210500,
+      "kind": "CROSSING",
+      "target": "PRODUCTION",
+      "ticker": "KXNBA-MIA-YES",
+      "detail": {
+        "priceCents": 80
+      }
+    },
+    {
+      "seq": 28,
+      "atMs": 1796032210500,
+      "kind": "ENTRY_ADMITTED",
+      "target": "PRODUCTION",
+      "ticker": "KXNBA-MIA-YES",
+      "detail": {
+        "orderId": "KXNBA-MIA-YES-B-1",
+        "qty": 6,
+        "limitPriceCents": 80,
+        "reservationCents": 486,
+        "bEntryCents": 474
+      }
+    },
+    {
+      "seq": 29,
+      "atMs": 1796032210500,
+      "kind": "COMMAND_EMITTED",
+      "target": "PRODUCTION",
+      "ticker": "KXNBA-MIA-YES",
+      "detail": {
+        "commandId": "cmd-4",
+        "type": "PLACE_ORDER",
+        "orderId": "KXNBA-MIA-YES-B-1"
+      }
+    },
+    {
+      "seq": 30,
+      "atMs": 1796032210500,
+      "kind": "FILL_APPLIED",
+      "target": "PRODUCTION",
+      "ticker": "KXNBA-MIA-YES",
+      "detail": {
+        "fillId": "KXNBA-MIA-YES-B-1-f1",
+        "orderId": "KXNBA-MIA-YES-B-1",
+        "side": "BUY",
+        "qty": 6,
+        "priceCents": 80,
+        "feeCents": 6,
+        "quotaCounted": true,
+        "positionClosed": false
+      }
+    },
+    {
+      "seq": 31,
+      "atMs": 1796032210500,
+      "kind": "LOSS_UNEVALUATED",
+      "target": "PRODUCTION"
+    },
+    {
+      "seq": 32,
+      "atMs": 1796032210500,
+      "kind": "OUTCOME_APPLIED",
+      "target": "PRODUCTION",
+      "ticker": "KXNBA-MIA-YES",
+      "detail": {
+        "orderId": "KXNBA-MIA-YES-B-1",
+        "status": "TERMINAL",
+        "releasedCents": 0,
+        "zeroFillBuy": false,
+        "positionClosed": false
+      }
+    },
+    {
+      "seq": 33,
+      "atMs": 1796032211500,
+      "kind": "LOSS_EVALUATED",
+      "target": "PRODUCTION",
+      "detail": {
+        "lossCents": 24,
+        "haltAtCents": 2500
+      }
+    },
+    {
+      "seq": 34,
+      "atMs": 1796032212000,
+      "kind": "MODE_CHANGED",
+      "target": "PRODUCTION",
+      "reason": "PAUSE",
+      "detail": {
+        "from": "LIVE",
+        "to": "EXIT_ONLY"
+      }
+    }
+  ]
+}

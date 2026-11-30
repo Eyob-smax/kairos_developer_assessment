@@ -1,0 +1,25 @@
+{
+  "name": "kairos-safe-trading-sim",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local, fixture-only safe trading simulation (Kairos Scenario 1 assessment). No network, no credentials, no real trading.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "replay": "tsx src/replay.ts",
+    "ui:install": "npm --prefix ui install",
+    "ui:dev": "npm --prefix ui run dev",
+    "ui:build": "npm --prefix ui run build"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}

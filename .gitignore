@@ -1,0 +1,8 @@
+node_modules/
+dist/
+ui/dist/
+out/
+*.log
+.env
+.env.*
+*.pdf

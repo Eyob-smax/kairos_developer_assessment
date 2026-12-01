@@ -40,6 +40,8 @@ const ENTRY_BLOCK_REASONS = new Set<EntryBlock['reason']>([
   'BOOK_MISSING',
   'BOOK_STALE',
   'BOOK_FUTURE',
+  'MISSING_GAME_ID',
+  'BOOK_IDENTITY_MISMATCH',
   'NO_ASK',
   'ASK_ABOVE_CAP',
   'INSUFFICIENT_CAPITAL',
@@ -274,6 +276,54 @@ function parseArray<T>(
   return out;
 }
 
+function parseOptionalBaseline(
+  raw: unknown,
+): NonNullable<Snapshot['baseline']> | undefined | string {
+  if (raw === undefined) return undefined;
+  if (!isRecord(raw)) return 'Missing or invalid field: snapshot.baseline (expected object)';
+  const openingCashCents = expectInt(raw, 'openingCashCents', 'baseline');
+  if (typeof openingCashCents === 'string') return openingCashCents;
+  const openingEquityCents = expectInt(raw, 'openingEquityCents', 'baseline');
+  if (typeof openingEquityCents === 'string') return openingEquityCents;
+  const maxBuyDebitCents = expectInt(raw, 'maxBuyDebitCents', 'baseline');
+  if (typeof maxBuyDebitCents === 'string') return maxBuyDebitCents;
+  const dailyGrossBuySpendCapCents = expectInt(raw, 'dailyGrossBuySpendCapCents', 'baseline');
+  if (typeof dailyGrossBuySpendCapCents === 'string') return dailyGrossBuySpendCapCents;
+  const grossBuySpendTodayCents = expectInt(raw, 'grossBuySpendTodayCents', 'baseline');
+  if (typeof grossBuySpendTodayCents === 'string') return grossBuySpendTodayCents;
+  const perGameExposureCapCents = expectInt(raw, 'perGameExposureCapCents', 'baseline');
+  if (typeof perGameExposureCapCents === 'string') return perGameExposureCapCents;
+
+  return {
+    openingCashCents,
+    openingEquityCents,
+    maxBuyDebitCents,
+    dailyGrossBuySpendCapCents,
+    grossBuySpendTodayCents,
+    perGameExposureCapCents,
+  };
+}
+
+function parseOptionalSlots(raw: unknown): NonNullable<Snapshot['slots']> | undefined | string {
+  if (raw === undefined) return undefined;
+  if (!isRecord(raw)) return 'Missing or invalid field: snapshot.slots (expected object)';
+  const activeContracts = expectInt(raw, 'activeContracts', 'slots');
+  if (typeof activeContracts === 'string') return activeContracts;
+  const max = expectInt(raw, 'max', 'slots');
+  if (typeof max === 'string') return max;
+  return { activeContracts, max };
+}
+
+function parseOptionalExits(raw: unknown): NonNullable<Snapshot['exits']> | undefined | string {
+  if (raw === undefined) return undefined;
+  if (!isRecord(raw)) return 'Missing or invalid field: snapshot.exits (expected object)';
+  const filledSellOrders = expectInt(raw, 'filledSellOrders', 'exits');
+  if (typeof filledSellOrders === 'string') return filledSellOrders;
+  const completedRoundTrips = expectInt(raw, 'completedRoundTrips', 'exits');
+  if (typeof completedRoundTrips === 'string') return completedRoundTrips;
+  return { filledSellOrders, completedRoundTrips };
+}
+
 export function parseSnapshot(input: unknown): ParseSnapshotResult {
   if (!isRecord(input)) {
     return fail('Expected snapshot to be a JSON object');
@@ -284,6 +334,14 @@ export function parseSnapshot(input: unknown): ParseSnapshotResult {
 
   const generatedAtMs = expectInt(input, 'generatedAtMs', 'snapshot');
   if (typeof generatedAtMs === 'string') return fail(generatedAtMs);
+
+  let dayUtc: string | undefined;
+  if (input.dayUtc !== undefined) {
+    if (typeof input.dayUtc !== 'string' || input.dayUtc.trim().length === 0) {
+      return fail('Invalid field: snapshot.dayUtc (expected non-empty string)');
+    }
+    dayUtc = input.dayUtc;
+  }
 
   const mode = expectEnum(input.mode, MODES, 'snapshot.mode');
   if (typeof mode !== 'string') return fail(mode.err);
@@ -302,6 +360,9 @@ export function parseSnapshot(input: unknown): ParseSnapshotResult {
   const freeCashCents = expectInt(input.cash, 'freeCashCents', 'cash');
   if (typeof freeCashCents === 'string') return fail(freeCashCents);
 
+  const baseline = parseOptionalBaseline(input.baseline);
+  if (typeof baseline === 'string') return fail(baseline);
+
   if (!isRecord(input.quota)) return fail('Missing or invalid field: snapshot.quota (expected object)');
   const filledBuysToday = expectInt(input.quota, 'filledBuysToday', 'quota');
   if (typeof filledBuysToday === 'string') return fail(filledBuysToday);
@@ -309,6 +370,12 @@ export function parseSnapshot(input: unknown): ParseSnapshotResult {
   if (typeof pendingEntrySlots === 'string') return fail(pendingEntrySlots);
   const max = expectInt(input.quota, 'max', 'quota');
   if (typeof max === 'string') return fail(max);
+
+  const slots = parseOptionalSlots(input.slots);
+  if (typeof slots === 'string') return fail(slots);
+
+  const exits = parseOptionalExits(input.exits);
+  if (typeof exits === 'string') return fail(exits);
 
   if (!isRecord(input.exposure)) {
     return fail('Missing or invalid field: snapshot.exposure (expected object)');
@@ -345,11 +412,15 @@ export function parseSnapshot(input: unknown): ParseSnapshotResult {
     snapshot: {
       schemaVersion: 1,
       generatedAtMs,
+      ...(dayUtc !== undefined ? { dayUtc } : {}),
       mode,
       riskHalted,
       recoveryHold,
       cash: { cashCents, reservedCents, freeCashCents },
+      ...(baseline !== undefined ? { baseline } : {}),
       quota: { filledBuysToday, pendingEntrySlots, max },
+      ...(slots !== undefined ? { slots } : {}),
+      ...(exits !== undefined ? { exits } : {}),
       exposure: { totalCents, capCents },
       dailyLoss: { lossCents: rawLoss, haltAtCents },
       positions,

@@ -1,0 +1,493 @@
+{
+  "schemaVersion": 1,
+  "generatedAtMs": 1796032202200,
+  "dayUtc": "2026-11-30",
+  "mode": "EXIT_ONLY",
+  "riskHalted": true,
+  "recoveryHold": false,
+  "cash": {
+    "cashCents": 50148,
+    "reservedCents": 0,
+    "freeCashCents": 50148
+  },
+  "baseline": {
+    "openingCashCents": 50000,
+    "openingEquityCents": 50000,
+    "maxBuyDebitCents": 500,
+    "dailyGrossBuySpendCapCents": 50000,
+    "grossBuySpendTodayCents": 972,
+    "perGameExposureCapCents": 1000
+  },
+  "quota": {
+    "filledBuysToday": 7,
+    "pendingEntrySlots": 0,
+    "max": 100
+  },
+  "slots": {
+    "activeContracts": 2,
+    "max": 20
+  },
+  "exits": {
+    "filledSellOrders": 1,
+    "completedRoundTrips": 0
+  },
+  "exposure": {
+    "totalCents": 810,
+    "capCents": 10000
+  },
+  "dailyLoss": {
+    "lossCents": 2352,
+    "haltAtCents": 2500
+  },
+  "positions": [
+    {
+      "ticker": "T1",
+      "gameId": "G1",
+      "ownedQty": 6,
+      "entryCostCents": 480,
+      "entryFeesCents": 6,
+      "stopReferenceTotalCents": 474,
+      "stopReferencePerContractCents": 79,
+      "exitLatched": false,
+      "exitState": "NONE"
+    },
+    {
+      "ticker": "T2",
+      "gameId": "G2",
+      "ownedQty": 4,
+      "entryCostCents": 320,
+      "entryFeesCents": 4,
+      "stopReferenceTotalCents": 316,
+      "stopReferencePerContractCents": 79,
+      "exitLatched": true,
+      "exitState": "WAITING_RETRY"
+    }
+  ],
+  "openOrders": [],
+  "entryBlocks": [
+    {
+      "ticker": "T4",
+      "reason": "MODE_BLOCKS_BUYS",
+      "detail": "mode EXIT_ONLY blocks buys",
+      "atMs": 1796032202200
+    }
+  ],
+  "recentAudit": [
+    {
+      "seq": 1,
+      "atMs": 1796032200100,
+      "kind": "ARMED",
+      "target": "PRODUCTION",
+      "ticker": "T1",
+      "detail": {
+        "armedUntilMs": 1796032260100,
+        "renewed": false,
+        "priceCents": 79
+      }
+    },
+    {
+      "seq": 2,
+      "atMs": 1796032200200,
+      "kind": "CROSSING",
+      "target": "PRODUCTION",
+      "ticker": "T1",
+      "detail": {
+        "priceCents": 80
+      }
+    },
+    {
+      "seq": 3,
+      "atMs": 1796032200200,
+      "kind": "ENTRY_ADMITTED",
+      "target": "PRODUCTION",
+      "ticker": "T1",
+      "detail": {
+        "orderId": "T1-B-1",
+        "qty": 6,
+        "limitPriceCents": 80,
+        "reservationCents": 486,
+        "bEntryCents": 474
+      }
+    },
+    {
+      "seq": 4,
+      "atMs": 1796032200200,
+      "kind": "COMMAND_EMITTED",
+      "target": "PRODUCTION",
+      "ticker": "T1",
+      "detail": {
+        "commandId": "cmd-1",
+        "type": "PLACE_ORDER",
+        "orderId": "T1-B-1"
+      }
+    },
+    {
+      "seq": 5,
+      "atMs": 1796032200200,
+      "kind": "FILL_APPLIED",
+      "target": "PRODUCTION",
+      "ticker": "T1",
+      "detail": {
+        "fillId": "T1-B-1-f1",
+        "orderId": "T1-B-1",
+        "side": "BUY",
+        "qty": 6,
+        "priceCents": 80,
+        "feeCents": 6,
+        "quotaCounted": true,
+        "positionClosed": false
+      }
+    },
+    {
+      "seq": 6,
+      "atMs": 1796032200200,
+      "kind": "LOSS_UNEVALUATED",
+      "target": "PRODUCTION"
+    },
+    {
+      "seq": 7,
+      "atMs": 1796032200200,
+      "kind": "OUTCOME_APPLIED",
+      "target": "PRODUCTION",
+      "ticker": "T1",
+      "detail": {
+        "orderId": "T1-B-1",
+        "status": "TERMINAL",
+        "releasedCents": 0,
+        "zeroFillBuy": false,
+        "positionClosed": false
+      }
+    },
+    {
+      "seq": 8,
+      "atMs": 1796032200400,
+      "kind": "ARMED",
+      "target": "PRODUCTION",
+      "ticker": "T2",
+      "detail": {
+        "armedUntilMs": 1796032260400,
+        "renewed": false,
+        "priceCents": 79
+      }
+    },
+    {
+      "seq": 9,
+      "atMs": 1796032200500,
+      "kind": "CROSSING",
+      "target": "PRODUCTION",
+      "ticker": "T2",
+      "detail": {
+        "priceCents": 80
+      }
+    },
+    {
+      "seq": 10,
+      "atMs": 1796032200500,
+      "kind": "ENTRY_ADMITTED",
+      "target": "PRODUCTION",
+      "ticker": "T2",
+      "detail": {
+        "orderId": "T2-B-1",
+        "qty": 6,
+        "limitPriceCents": 80,
+        "reservationCents": 486,
+        "bEntryCents": 474
+      }
+    },
+    {
+      "seq": 11,
+      "atMs": 1796032200500,
+      "kind": "COMMAND_EMITTED",
+      "target": "PRODUCTION",
+      "ticker": "T2",
+      "detail": {
+        "commandId": "cmd-2",
+        "type": "PLACE_ORDER",
+        "orderId": "T2-B-1"
+      }
+    },
+    {
+      "seq": 12,
+      "atMs": 1796032200500,
+      "kind": "FILL_APPLIED",
+      "target": "PRODUCTION",
+      "ticker": "T2",
+      "detail": {
+        "fillId": "T2-B-1-f1",
+        "orderId": "T2-B-1",
+        "side": "BUY",
+        "qty": 6,
+        "priceCents": 80,
+        "feeCents": 6,
+        "quotaCounted": true,
+        "positionClosed": false
+      }
+    },
+    {
+      "seq": 13,
+      "atMs": 1796032200500,
+      "kind": "LOSS_UNEVALUATED",
+      "target": "PRODUCTION"
+    },
+    {
+      "seq": 14,
+      "atMs": 1796032200500,
+      "kind": "OUTCOME_APPLIED",
+      "target": "PRODUCTION",
+      "ticker": "T2",
+      "detail": {
+        "orderId": "T2-B-1",
+        "status": "TERMINAL",
+        "releasedCents": 0,
+        "zeroFillBuy": false,
+        "positionClosed": false
+      }
+    },
+    {
+      "seq": 15,
+      "atMs": 1796032200700,
+      "kind": "ARMED",
+      "target": "PRODUCTION",
+      "ticker": "T3",
+      "detail": {
+        "armedUntilMs": 1796032260700,
+        "renewed": false,
+        "priceCents": 79
+      }
+    },
+    {
+      "seq": 16,
+      "atMs": 1796032200800,
+      "kind": "CROSSING",
+      "target": "PRODUCTION",
+      "ticker": "T3",
+      "detail": {
+        "priceCents": 80
+      }
+    },
+    {
+      "seq": 17,
+      "atMs": 1796032200800,
+      "kind": "ENTRY_ADMITTED",
+      "target": "PRODUCTION",
+      "ticker": "T3",
+      "detail": {
+        "orderId": "T3-B-1",
+        "qty": 6,
+        "limitPriceCents": 80,
+        "reservationCents": 486,
+        "bEntryCents": 474
+      }
+    },
+    {
+      "seq": 18,
+      "atMs": 1796032200800,
+      "kind": "COMMAND_EMITTED",
+      "target": "PRODUCTION",
+      "ticker": "T3",
+      "detail": {
+        "commandId": "cmd-3",
+        "type": "PLACE_ORDER",
+        "orderId": "T3-B-1"
+      }
+    },
+    {
+      "seq": 19,
+      "atMs": 1796032201000,
+      "kind": "LOSS_UNEVALUATED",
+      "target": "PRODUCTION"
+    },
+    {
+      "seq": 20,
+      "atMs": 1796032201100,
+      "kind": "LOSS_EVALUATED",
+      "target": "PRODUCTION",
+      "detail": {
+        "lossCents": 2500,
+        "haltAtCents": 2500
+      }
+    },
+    {
+      "seq": 21,
+      "atMs": 1796032201100,
+      "kind": "RISK_HALTED",
+      "target": "PRODUCTION",
+      "reason": "LOSS_LIMIT_REACHED",
+      "detail": {
+        "lossCents": 2500,
+        "haltAtCents": 2500
+      }
+    },
+    {
+      "seq": 22,
+      "atMs": 1796032201100,
+      "kind": "MODE_CHANGED",
+      "target": "PRODUCTION",
+      "reason": "RISK_HALTED",
+      "detail": {
+        "from": "LIVE",
+        "to": "EXIT_ONLY"
+      }
+    },
+    {
+      "seq": 23,
+      "atMs": 1796032201100,
+      "kind": "COMMAND_EMITTED",
+      "target": "PRODUCTION",
+      "reason": "RISK_HALTED",
+      "detail": {
+        "commandId": "cmd-4",
+        "type": "CANCEL_ORDER",
+        "orderId": "T3-B-1"
+      }
+    },
+    {
+      "seq": 24,
+      "atMs": 1796032201200,
+      "kind": "OUTCOME_APPLIED",
+      "target": "PRODUCTION",
+      "ticker": "T3",
+      "detail": {
+        "orderId": "T3-B-1",
+        "status": "TERMINAL",
+        "releasedCents": 486,
+        "zeroFillBuy": true,
+        "positionClosed": false
+      }
+    },
+    {
+      "seq": 25,
+      "atMs": 1796032201200,
+      "kind": "COOLDOWN_STARTED",
+      "target": "PRODUCTION",
+      "ticker": "T3",
+      "reason": "ZERO_FILL_BUY",
+      "detail": {
+        "cooldownUntilMs": 1796032261200
+      }
+    },
+    {
+      "seq": 26,
+      "atMs": 1796032201600,
+      "kind": "STOP_TRIGGERED",
+      "target": "PRODUCTION",
+      "ticker": "T2",
+      "detail": {
+        "ownedQty": 6,
+        "bCurrentCents": 462,
+        "bEntryCents": 474,
+        "bCurrentPerContractCents": 77,
+        "bEntryPerContractCents": 79
+      }
+    },
+    {
+      "seq": 27,
+      "atMs": 1796032201600,
+      "kind": "COMMAND_EMITTED",
+      "target": "PRODUCTION",
+      "ticker": "T2",
+      "detail": {
+        "commandId": "cmd-5",
+        "type": "PLACE_ORDER",
+        "orderId": "T2-S-1"
+      }
+    },
+    {
+      "seq": 28,
+      "atMs": 1796032201600,
+      "kind": "FILL_APPLIED",
+      "target": "PRODUCTION",
+      "ticker": "T2",
+      "detail": {
+        "fillId": "T2-S-1-f1",
+        "orderId": "T2-S-1",
+        "side": "SELL",
+        "qty": 2,
+        "priceCents": 75,
+        "feeCents": 2,
+        "quotaCounted": false,
+        "positionClosed": false
+      }
+    },
+    {
+      "seq": 29,
+      "atMs": 1796032201600,
+      "kind": "LOSS_EVALUATED",
+      "target": "PRODUCTION",
+      "detail": {
+        "lossCents": 2352,
+        "haltAtCents": 2500
+      }
+    },
+    {
+      "seq": 30,
+      "atMs": 1796032201600,
+      "kind": "OUTCOME_APPLIED",
+      "target": "PRODUCTION",
+      "ticker": "T2",
+      "detail": {
+        "orderId": "T2-S-1",
+        "status": "TERMINAL",
+        "releasedCents": 0,
+        "zeroFillBuy": false,
+        "positionClosed": false
+      }
+    },
+    {
+      "seq": 31,
+      "atMs": 1796032201600,
+      "kind": "EXIT_BLOCKED",
+      "target": "PRODUCTION",
+      "ticker": "T2",
+      "reason": "WAITING_RETRY",
+      "detail": {
+        "nextSellNotBeforeMs": 1796032203600,
+        "nowMs": 1796032201600
+      }
+    },
+    {
+      "seq": 32,
+      "atMs": 1796032202100,
+      "kind": "ARMED",
+      "target": "PRODUCTION",
+      "ticker": "T4",
+      "detail": {
+        "armedUntilMs": 1796032262100,
+        "renewed": false,
+        "priceCents": 79
+      }
+    },
+    {
+      "seq": 33,
+      "atMs": 1796032202200,
+      "kind": "CROSSING",
+      "target": "PRODUCTION",
+      "ticker": "T4",
+      "detail": {
+        "priceCents": 80
+      }
+    },
+    {
+      "seq": 34,
+      "atMs": 1796032202200,
+      "kind": "ENTRY_SKIPPED",
+      "target": "PRODUCTION",
+      "ticker": "T4",
+      "reason": "MODE_BLOCKS_BUYS",
+      "detail": {
+        "detail": "mode EXIT_ONLY blocks buys"
+      }
+    },
+    {
+      "seq": 35,
+      "atMs": 1796032202200,
+      "kind": "COOLDOWN_STARTED",
+      "target": "PRODUCTION",
+      "ticker": "T4",
+      "reason": "MODE_BLOCKS_BUYS",
+      "detail": {
+        "cooldownUntilMs": 1796032262200
+      }
+    }
+  ]
+}

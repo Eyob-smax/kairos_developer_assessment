@@ -347,4 +347,93 @@ describe('Engine', () => {
       ),
     ).toBe(true);
   });
+
+  it('skips missing gameId or mismatched book identity and rejects mismatched active books', async () => {
+    const h = createHarness({
+      script: {
+        'T2-B-1': { fills: [{ qty: 6, priceCents: 80 }], outcome: 'TERMINAL' },
+      },
+    });
+
+    await h.dispatch(makeBook({ id: 'bk-t1', ticker: 'T1', gameId: 'G1', seq: 1, yesBids: [[79, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS }));
+    await h.dispatch(makeTrade({ id: 'tr-t1-1', ticker: 'T1', gameId: 'G2', seq: 1, priceCents: 79, executedAtMs: BASE_TIME_MS }));
+    const mismatchSkip = await h.dispatch(
+      makeTrade({ id: 'tr-t1-2', ticker: 'T1', gameId: 'G2', seq: 2, priceCents: 80, executedAtMs: BASE_TIME_MS + 100 }),
+    );
+    expect(mismatchSkip.commands).toEqual([]);
+    expect(mismatchSkip.audit.some((a) => a.kind === 'ENTRY_SKIPPED' && a.reason === 'BOOK_IDENTITY_MISMATCH')).toBe(true);
+
+    await h.dispatch(makeBook({ id: 'bk-t3', ticker: 'T3', gameId: 'G3', seq: 1, yesBids: [[79, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 200 }));
+    await h.dispatch(makeTrade({ id: 'tr-t3-1', ticker: 'T3', gameId: '', seq: 1, priceCents: 79, executedAtMs: BASE_TIME_MS + 200 }));
+    const missingGameSkip = await h.dispatch(
+      makeTrade({ id: 'tr-t3-2', ticker: 'T3', gameId: '', seq: 2, priceCents: 80, executedAtMs: BASE_TIME_MS + 300 }),
+    );
+    expect(missingGameSkip.commands).toEqual([]);
+    expect(missingGameSkip.audit.some((a) => a.kind === 'ENTRY_SKIPPED' && a.reason === 'MISSING_GAME_ID')).toBe(true);
+
+    await h.dispatch(makeBook({ id: 'bk-t2', ticker: 'T2', gameId: 'G2', seq: 1, yesBids: [[79, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 400 }));
+    await h.dispatch(makeTrade({ id: 'tr-t2-1', ticker: 'T2', gameId: 'G2', seq: 1, priceCents: 79, executedAtMs: BASE_TIME_MS + 400 }));
+    await h.dispatch(makeTrade({ id: 'tr-t2-2', ticker: 'T2', gameId: 'G2', seq: 2, priceCents: 80, executedAtMs: BASE_TIME_MS + 500 }));
+    expect(h.engine.state().production.ledger.positions['T2']?.ownedQty).toBe(6);
+
+    const badPosBook = await h.dispatch(
+      makeBook({ id: 'bk-t2-wrong', ticker: 'T2', gameId: 'G-OTHER', seq: 2, yesBids: [[50, 10]], noBids: [[50, 10]], executedAtMs: BASE_TIME_MS + 600 }),
+    );
+    expect(badPosBook.commands).toEqual([]);
+    expect(badPosBook.audit.some((a) => a.kind === 'EVENT_REJECTED' && a.reason === 'IDENTITY_MISMATCH')).toBe(true);
+    expect(h.engine.state().production.books['T2']?.id).toBe('bk-t2');
+    expect(h.engine.state().production.ledger.positions['T2']?.exitLatched).toBe(false);
+  });
+
+  it('clears entry arming on PAUSE and RISK_HALTED while keeping cooldown', async () => {
+    const h = createHarness({
+      script: {
+        'T1-B-1': { fills: [{ qty: 6, priceCents: 80 }], outcome: 'TERMINAL' },
+      },
+    });
+    await h.dispatch(makeBook({ id: 'bk-1', ticker: 'T1', gameId: 'G1', seq: 1, yesBids: [[79, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS }));
+    await h.dispatch(makeTrade({ id: 'tr-1', ticker: 'T1', gameId: 'G1', seq: 1, priceCents: 79, executedAtMs: BASE_TIME_MS }));
+    expect(h.engine.state().production.signals['T1']?.armedUntilMs).toBe(BASE_TIME_MS + 60_000);
+
+    // put T3 into cooldown before PAUSE
+    await h.dispatch(makeBook({ id: 'bk-t3', ticker: 'T3', gameId: 'G3', seq: 1, yesBids: [[79, 10]], noBids: [[19, 10]], executedAtMs: BASE_TIME_MS }));
+    await h.dispatch(makeTrade({ id: 'tr-t3-1', ticker: 'T3', gameId: 'G3', seq: 1, priceCents: 79, executedAtMs: BASE_TIME_MS }));
+    await h.dispatch(makeTrade({ id: 'tr-t3-2', ticker: 'T3', gameId: 'G3', seq: 2, priceCents: 80, executedAtMs: BASE_TIME_MS + 50 }));
+    expect(h.engine.state().production.signals['T3']?.cooldownUntilMs).toBe(BASE_TIME_MS + 60_050);
+
+    await h.dispatch(makeOperator('PAUSE', BASE_TIME_MS + 100));
+    expect(h.engine.state().production.signals['T1']?.armedUntilMs).toBeNull();
+    expect(h.engine.state().production.signals['T3']?.cooldownUntilMs).toBe(BASE_TIME_MS + 60_050);
+    await h.dispatch(makeOperator('RESUME', BASE_TIME_MS + 200));
+
+    // old 79c low cannot trigger an 80c crossing after PAUSE + RESUME
+    const noBuy = await h.dispatch(
+      makeTrade({ id: 'tr-2', ticker: 'T1', gameId: 'G1', seq: 2, priceCents: 80, executedAtMs: BASE_TIME_MS + 300 }),
+    );
+    expect(noBuy.commands).toEqual([]);
+
+    // new low + crossing buys once
+    await h.dispatch(makeTrade({ id: 'tr-3', ticker: 'T1', gameId: 'G1', seq: 3, priceCents: 79, executedAtMs: BASE_TIME_MS + 400 }));
+    const buy = await h.dispatch(
+      makeTrade({ id: 'tr-4', ticker: 'T1', gameId: 'G1', seq: 4, priceCents: 80, executedAtMs: BASE_TIME_MS + 500 }),
+    );
+    expect(buy.commands).toHaveLength(1);
+
+    // arm T2 and keep T3 in cooldown, trigger RISK_HALTED, verify arming is cleared while cooldown stays
+    const haltState = makeBaseState(undefined, BASE_TIME_MS, { mode: 'LIVE' });
+    haltState.production.ledger.cashCents = 40_000;
+    const hHalt = createHarness({ state: haltState });
+    await hHalt.dispatch(makeBook({ id: 'bk-t2', ticker: 'T2', gameId: 'G2', seq: 1, yesBids: [[79, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 600 }));
+    await hHalt.dispatch(makeTrade({ id: 'tr-t2-1', ticker: 'T2', gameId: 'G2', seq: 1, priceCents: 79, executedAtMs: BASE_TIME_MS + 600 }));
+    await hHalt.dispatch(makeBook({ id: 'bk-t3h', ticker: 'T3', gameId: 'G3', seq: 1, yesBids: [[79, 10]], noBids: [[19, 10]], executedAtMs: BASE_TIME_MS + 600 }));
+    await hHalt.dispatch(makeTrade({ id: 'tr-t3h-1', ticker: 'T3', gameId: 'G3', seq: 1, priceCents: 79, executedAtMs: BASE_TIME_MS + 600 }));
+    await hHalt.dispatch(makeTrade({ id: 'tr-t3h-2', ticker: 'T3', gameId: 'G3', seq: 2, priceCents: 80, executedAtMs: BASE_TIME_MS + 650 }));
+    expect(hHalt.engine.state().production.signals['T2']?.armedUntilMs).toBe(BASE_TIME_MS + 60_600);
+    expect(hHalt.engine.state().production.signals['T3']?.cooldownUntilMs).toBe(BASE_TIME_MS + 60_650);
+
+    await hHalt.dispatch(makeValuation(7_500, BASE_TIME_MS + 700));
+    expect(hHalt.engine.state().riskHalted).toBe(true);
+    expect(hHalt.engine.state().production.signals['T2']?.armedUntilMs).toBeNull();
+    expect(hHalt.engine.state().production.signals['T3']?.cooldownUntilMs).toBe(BASE_TIME_MS + 60_650);
+  });
 });

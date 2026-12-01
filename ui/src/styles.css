@@ -104,6 +104,16 @@ body {
   border-radius: 6px;
 }
 
+.halt-banner {
+  background: var(--danger-bg);
+  border: 2px solid var(--danger-text);
+  color: var(--danger-text);
+  font-weight: 600;
+  text-align: center;
+  padding: 0.6rem 1rem;
+  border-radius: 6px;
+}
+
 .summary-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));

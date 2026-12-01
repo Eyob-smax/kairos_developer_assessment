@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { EngineState, Venue } from './engine.js';
+import { resetArm } from './signal.js';
 import { MODES, type ExitState, type Ms, type OrderStatus, type Side } from './types.js';
 
 const SIDES = new Set<Side>(['BUY', 'SELL']);
@@ -255,6 +256,15 @@ export function loadState(json: string, nowMs: Ms): EngineState {
   const restored = structuredClone(root) as unknown as EngineState;
   const previousAuditSeq = restored.auditSeq;
   const nextSeq = previousAuditSeq + 1;
+
+  for (const venue of [restored.production, restored.demo]) {
+    for (const ticker of Object.keys(venue.signals)) {
+      const sig = venue.signals[ticker];
+      if (sig) {
+        venue.signals[ticker] = resetArm(sig);
+      }
+    }
+  }
 
   restored.recoveryHold = true;
   restored.auditSeq = nextSeq;

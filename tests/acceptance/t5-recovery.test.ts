@@ -168,4 +168,54 @@ describe('T5 unknown outcomes and restart', () => {
     badBooks.production.books = { T1: { id: 'b1' } };
     expect(() => loadState(JSON.stringify(badBooks), BASE_TIME_MS)).toThrow(/production\.books\.T1/);
   });
+
+  it('restart clears entry arming while keeping active cooldowns', async () => {
+    const h1 = createHarness({
+      script: {
+        'T2-B-1': { fills: [{ qty: 6, priceCents: 80 }], outcome: 'TERMINAL' },
+      },
+    });
+
+    // T1 is armed before restart; T2 is in cooldown from an ASK_ABOVE_CAP skip
+    await h1.dispatch(makeBook({ id: 'b-t1-1', ticker: 'T1', gameId: 'G1', seq: 1, yesBids: [[79, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS }));
+    await h1.dispatch(makeTrade({ id: 't1-1', ticker: 'T1', gameId: 'G1', seq: 1, priceCents: 79, executedAtMs: BASE_TIME_MS }));
+    expect(h1.engine.state().production.signals['T1']?.armedUntilMs).toBe(BASE_TIME_MS + 60_000);
+
+    await h1.dispatch(makeBook({ id: 'b-t2-1', ticker: 'T2', gameId: 'G2', seq: 1, yesBids: [[79, 10]], noBids: [[19, 10]], executedAtMs: BASE_TIME_MS }));
+    await h1.dispatch(makeTrade({ id: 't2-1', ticker: 'T2', gameId: 'G2', seq: 1, priceCents: 79, executedAtMs: BASE_TIME_MS }));
+    await h1.dispatch(makeTrade({ id: 't2-2', ticker: 'T2', gameId: 'G2', seq: 2, priceCents: 80, executedAtMs: BASE_TIME_MS + 100 }));
+    expect(h1.engine.state().production.signals['T2']?.cooldownUntilMs).toBe(BASE_TIME_MS + 60_100);
+
+    const loaded = loadState(saveState(h1.engine.state()), BASE_TIME_MS + 500);
+    expect(loaded.production.signals['T1']?.armedUntilMs).toBeNull();
+    expect(loaded.production.signals['T2']?.cooldownUntilMs).toBe(BASE_TIME_MS + 60_100);
+
+    const h2 = createHarness({
+      startMs: BASE_TIME_MS + 500,
+      state: loaded,
+      script: {
+        'T1-B-1': { fills: [{ qty: 6, priceCents: 80 }], outcome: 'TERMINAL' },
+        'T2-B-1': { fills: [{ qty: 6, priceCents: 80 }], outcome: 'TERMINAL' },
+      },
+    });
+    await h2.dispatch(makeOperator('RESUME', BASE_TIME_MS + 500));
+
+    // T1 crossing without a fresh <=79c low after restart does not buy
+    await h2.dispatch(makeBook({ id: 'b-t1-2', ticker: 'T1', gameId: 'G1', seq: 2, yesBids: [[79, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 600 }));
+    const t1NoBuy = await h2.dispatch(makeTrade({ id: 't1-2', ticker: 'T1', gameId: 'G1', seq: 2, priceCents: 80, executedAtMs: BASE_TIME_MS + 600 }));
+    expect(t1NoBuy.commands).toEqual([]);
+
+    // T2 low during persisted cooldown does not arm
+    await h2.dispatch(makeBook({ id: 'b-t2-2', ticker: 'T2', gameId: 'G2', seq: 2, yesBids: [[79, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 60_000 }));
+    await h2.dispatch(makeTrade({ id: 't2-3', ticker: 'T2', gameId: 'G2', seq: 3, priceCents: 78, executedAtMs: BASE_TIME_MS + 60_000 }));
+    const t2CooldownSkip = await h2.dispatch(makeTrade({ id: 't2-4', ticker: 'T2', gameId: 'G2', seq: 4, priceCents: 80, executedAtMs: BASE_TIME_MS + 60_050 }));
+    expect(t2CooldownSkip.commands).toEqual([]);
+
+    // T2 after cooldown with fresh low + crossing qualifies
+    await h2.dispatch(makeBook({ id: 'b-t2-3', ticker: 'T2', gameId: 'G2', seq: 3, yesBids: [[79, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS + 60_100 }));
+    await h2.dispatch(makeTrade({ id: 't2-5', ticker: 'T2', gameId: 'G2', seq: 5, priceCents: 79, executedAtMs: BASE_TIME_MS + 60_100 }));
+    const t2Buy = await h2.dispatch(makeTrade({ id: 't2-6', ticker: 'T2', gameId: 'G2', seq: 6, priceCents: 80, executedAtMs: BASE_TIME_MS + 60_200 }));
+    expect(t2Buy.commands).toHaveLength(1);
+    expect(t2Buy.commands[0]).toMatchObject({ orderId: 'T2-B-1', qty: 6 });
+  });
 });

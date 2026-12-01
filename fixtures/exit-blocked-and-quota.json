@@ -1,0 +1,90 @@
+{
+  "name": "exit-blocked-and-quota",
+  "description": "100/100 daily buy quota reached, QUOTA_EXHAUSTED skip on next ticker, and fixed-stop exit blocked by empty YES bids (EXIT_BLOCKED_NO_BIDS).",
+  "startMs": 1796032200000,
+  "initialMode": "LIVE",
+  "seed": {
+    "filledBuysToday": 99
+  },
+  "script": {
+    "T1-B-1": {
+      "fills": [{ "qty": 6, "priceCents": 80 }],
+      "outcome": "TERMINAL"
+    }
+  },
+  "events": [
+    {
+      "type": "BOOK",
+      "id": "t1-bk-1",
+      "ticker": "T1",
+      "gameId": "G1",
+      "seq": 1,
+      "executedAtMs": 1796032200000,
+      "receivedAtMs": 1796032200000,
+      "yesBids": [[79, 10]],
+      "noBids": [[20, 10]]
+    },
+    {
+      "type": "TRADE",
+      "id": "t1-tr-1",
+      "ticker": "T1",
+      "gameId": "G1",
+      "seq": 1,
+      "executedAtMs": 1796032200100,
+      "receivedAtMs": 1796032200100,
+      "priceCents": 79
+    },
+    {
+      "type": "TRADE",
+      "id": "t1-tr-2",
+      "ticker": "T1",
+      "gameId": "G1",
+      "seq": 2,
+      "executedAtMs": 1796032200200,
+      "receivedAtMs": 1796032200200,
+      "priceCents": 80
+    },
+    {
+      "type": "BOOK",
+      "id": "t2-bk-1",
+      "ticker": "T2",
+      "gameId": "G2",
+      "seq": 1,
+      "executedAtMs": 1796032200300,
+      "receivedAtMs": 1796032200300,
+      "yesBids": [[79, 10]],
+      "noBids": [[20, 10]]
+    },
+    {
+      "type": "TRADE",
+      "id": "t2-tr-1",
+      "ticker": "T2",
+      "gameId": "G2",
+      "seq": 1,
+      "executedAtMs": 1796032200400,
+      "receivedAtMs": 1796032200400,
+      "priceCents": 79
+    },
+    {
+      "type": "TRADE",
+      "id": "t2-tr-2",
+      "ticker": "T2",
+      "gameId": "G2",
+      "seq": 2,
+      "executedAtMs": 1796032200500,
+      "receivedAtMs": 1796032200500,
+      "priceCents": 80
+    },
+    {
+      "type": "BOOK",
+      "id": "t1-bk-empty",
+      "ticker": "T1",
+      "gameId": "G1",
+      "seq": 2,
+      "executedAtMs": 1796032201000,
+      "receivedAtMs": 1796032201000,
+      "yesBids": [],
+      "noBids": [[20, 10]]
+    }
+  ]
+}

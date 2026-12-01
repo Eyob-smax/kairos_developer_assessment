@@ -1,12 +1,31 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import Swal from 'sweetalert2';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Snapshot } from '../../src/types.js';
 import sampleSnapshot from './fixtures/snapshot.sample.json';
 import { App } from '../src/App.js';
 import { StatusPanel } from '../src/StatusPanel.js';
 import { parseSnapshot } from '../src/snapshot.js';
 
+beforeEach(() => {
+  Object.defineProperty(window, 'matchMedia', {
+    writable: true,
+    value: vi.fn().mockImplementation((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  });
+  window.scrollTo = vi.fn();
+});
+
 afterEach(() => {
+  Swal.close();
   cleanup();
   vi.restoreAllMocks();
 });
@@ -83,9 +102,38 @@ describe('StatusPanel', () => {
 
     expect(screen.getByText('EXIT_ONLY')).toBeTruthy();
     expect(screen.getByText('RISK_HALTED: ACTIVE')).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain('Risk halt active');
     expect(screen.getByText('Recovery hold: ACTIVE')).toBeTruthy();
     expect(screen.getByText('not evaluated')).toBeTruthy();
     expect(screen.getByText('$25.00')).toBeTruthy();
+  });
+
+  it('shows expanded Scenario 1 baseline, slot, and exit metrics when present', () => {
+    const base = loadSample();
+    const snapshot: Snapshot = {
+      ...base,
+      dayUtc: '2026-11-30',
+      baseline: {
+        openingCashCents: 50_000,
+        openingEquityCents: 50_000,
+        maxBuyDebitCents: 500,
+        dailyGrossBuySpendCapCents: 50_000,
+        grossBuySpendTodayCents: 1_292,
+        perGameExposureCapCents: 1_000,
+      },
+      slots: { activeContracts: 3, max: 20 },
+      exits: { filledSellOrders: 2, completedRoundTrips: 1 },
+    };
+
+    render(<StatusPanel snapshot={snapshot} />);
+
+    const summary = within(screen.getByRole('region', { name: 'Engine summary' }));
+    expect(summary.getByText(/Day \(UTC\): 2026-11-30/)).toBeTruthy();
+    expect(summary.getByText('3 / 20')).toBeTruthy();
+    expect(summary.getByText('2 / 1')).toBeTruthy();
+    expect(summary.getByText('$5.00')).toBeTruthy();
+    expect(summary.getByText('$10.00')).toBeTruthy();
+    expect(summary.getByText('$12.92 / $500.00')).toBeTruthy();
   });
 
   it('shows the last 20 audit entries', () => {
@@ -125,7 +173,7 @@ describe('App', () => {
     expect(screen.getByText('Simulation only. No real trading.')).toBeTruthy();
   });
 
-  it('loads a snapshot from the file picker and has no control buttons', async () => {
+  it('confirms snapshot upload via SweetAlert2 and has no control buttons', async () => {
     const sample = loadSample();
     vi.stubGlobal(
       'fetch',
@@ -151,10 +199,23 @@ describe('App', () => {
       value: async () => JSON.stringify(updated),
     });
 
+    // canceling keeps the error state and does not load DEMO
     fireEvent.change(fileInput, { target: { files: [file] } });
+    const cancelBtn = await screen.findByRole('button', { name: 'Cancel' });
+    fireEvent.click(cancelBtn);
+    await waitFor(() => {
+      expect(screen.queryByText('Load snapshot JSON?')).toBeNull();
+    });
+    expect(screen.queryByText('DEMO')).toBeNull();
+
+    // confirming loads the uploaded snapshot
+    fireEvent.change(fileInput, { target: { files: [file] } });
+    const confirmBtn = await screen.findByRole('button', { name: 'Load snapshot' });
+    fireEvent.click(confirmBtn);
 
     await waitFor(() => {
       expect(screen.getByText('DEMO')).toBeTruthy();
     });
+    expect(container.querySelectorAll('button')).toHaveLength(0);
   });
 });

@@ -119,3 +119,11 @@ export function startCooldown(state: SignalState, nowMs: number, config: Config)
     cooldownUntilMs: nowMs + config.cooldownMs,
   };
 }
+
+export function resetArm(state: SignalState): SignalState {
+  return {
+    ...state,
+    seenTradeIds: [...state.seenTradeIds],
+    armedUntilMs: null,
+  };
+}

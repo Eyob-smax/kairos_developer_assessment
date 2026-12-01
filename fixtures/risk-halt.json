@@ -1,0 +1,190 @@
+{
+  "name": "risk-halt",
+  "description": "Loss halt breach at L=$75 (E0=$500, F=$100, C=$500), cancelling pending T3 buy, holding untriggered T1, partially exiting latched T2, and blocking T4 with RISK_HALTED.",
+  "startMs": 1796032200000,
+  "initialMode": "LIVE",
+  "seed": {
+    "cashCents": 40972,
+    "filledBuysToday": 5
+  },
+  "script": {
+    "T1-B-1": {
+      "fills": [{ "qty": 6, "priceCents": 80 }],
+      "outcome": "TERMINAL"
+    },
+    "T2-B-1": {
+      "fills": [{ "qty": 6, "priceCents": 80 }],
+      "outcome": "TERMINAL"
+    },
+    "T2-S-1": {
+      "fills": [{ "qty": 2, "priceCents": 75 }],
+      "outcome": "TERMINAL"
+    }
+  },
+  "events": [
+    {
+      "type": "BOOK",
+      "id": "t1-bk-1",
+      "ticker": "T1",
+      "gameId": "G1",
+      "seq": 1,
+      "executedAtMs": 1796032200000,
+      "receivedAtMs": 1796032200000,
+      "yesBids": [[79, 10]],
+      "noBids": [[20, 10]]
+    },
+    {
+      "type": "TRADE",
+      "id": "t1-tr-1",
+      "ticker": "T1",
+      "gameId": "G1",
+      "seq": 1,
+      "executedAtMs": 1796032200100,
+      "receivedAtMs": 1796032200100,
+      "priceCents": 79
+    },
+    {
+      "type": "TRADE",
+      "id": "t1-tr-2",
+      "ticker": "T1",
+      "gameId": "G1",
+      "seq": 2,
+      "executedAtMs": 1796032200200,
+      "receivedAtMs": 1796032200200,
+      "priceCents": 80
+    },
+    {
+      "type": "BOOK",
+      "id": "t2-bk-1",
+      "ticker": "T2",
+      "gameId": "G2",
+      "seq": 1,
+      "executedAtMs": 1796032200300,
+      "receivedAtMs": 1796032200300,
+      "yesBids": [[79, 10]],
+      "noBids": [[20, 10]]
+    },
+    {
+      "type": "TRADE",
+      "id": "t2-tr-1",
+      "ticker": "T2",
+      "gameId": "G2",
+      "seq": 1,
+      "executedAtMs": 1796032200400,
+      "receivedAtMs": 1796032200400,
+      "priceCents": 79
+    },
+    {
+      "type": "TRADE",
+      "id": "t2-tr-2",
+      "ticker": "T2",
+      "gameId": "G2",
+      "seq": 2,
+      "executedAtMs": 1796032200500,
+      "receivedAtMs": 1796032200500,
+      "priceCents": 80
+    },
+    {
+      "type": "BOOK",
+      "id": "t3-bk-1",
+      "ticker": "T3",
+      "gameId": "G3",
+      "seq": 1,
+      "executedAtMs": 1796032200600,
+      "receivedAtMs": 1796032200600,
+      "yesBids": [[79, 10]],
+      "noBids": [[20, 10]]
+    },
+    {
+      "type": "TRADE",
+      "id": "t3-tr-1",
+      "ticker": "T3",
+      "gameId": "G3",
+      "seq": 1,
+      "executedAtMs": 1796032200700,
+      "receivedAtMs": 1796032200700,
+      "priceCents": 79
+    },
+    {
+      "type": "TRADE",
+      "id": "t3-tr-2",
+      "ticker": "T3",
+      "gameId": "G3",
+      "seq": 2,
+      "executedAtMs": 1796032200800,
+      "receivedAtMs": 1796032200800,
+      "priceCents": 80
+    },
+    {
+      "type": "ALLOCATION",
+      "id": "alloc-1",
+      "amountCents": 10000,
+      "receivedAtMs": 1796032201000
+    },
+    {
+      "type": "VALUATION",
+      "id": "val-halt",
+      "netLiquidationCents": 7500,
+      "receivedAtMs": 1796032201100
+    },
+    {
+      "type": "ORDER_OUTCOME",
+      "orderId": "T3-B-1",
+      "status": "TERMINAL",
+      "receivedAtMs": 1796032201200
+    },
+    {
+      "type": "BOOK",
+      "id": "t1-bk-2",
+      "ticker": "T1",
+      "gameId": "G1",
+      "seq": 2,
+      "executedAtMs": 1796032201500,
+      "receivedAtMs": 1796032201500,
+      "yesBids": [[79, 10]],
+      "noBids": [[20, 10]]
+    },
+    {
+      "type": "BOOK",
+      "id": "t2-bk-2",
+      "ticker": "T2",
+      "gameId": "G2",
+      "seq": 2,
+      "executedAtMs": 1796032201600,
+      "receivedAtMs": 1796032201600,
+      "yesBids": [[77, 10]],
+      "noBids": [[23, 10]]
+    },
+    {
+      "type": "BOOK",
+      "id": "t4-bk-1",
+      "ticker": "T4",
+      "gameId": "G4",
+      "seq": 1,
+      "executedAtMs": 1796032202000,
+      "receivedAtMs": 1796032202000,
+      "yesBids": [[79, 10]],
+      "noBids": [[20, 10]]
+    },
+    {
+      "type": "TRADE",
+      "id": "t4-tr-1",
+      "ticker": "T4",
+      "gameId": "G4",
+      "seq": 1,
+      "executedAtMs": 1796032202100,
+      "receivedAtMs": 1796032202100,
+      "priceCents": 79
+    },
+    {
+      "type": "TRADE",
+      "id": "t4-tr-2",
+      "ticker": "T4",
+      "gameId": "G4",
+      "seq": 2,
+      "executedAtMs": 1796032202200,
+      "receivedAtMs": 1796032202200,
+      "priceCents": 80
+    }
+  ]
+}

@@ -20,6 +20,12 @@ export function StatusPanel({ snapshot }: StatusPanelProps) {
         Simulation only. No real trading.
       </div>
 
+      {snapshot.riskHalted && (
+        <div className="halt-banner" role="alert">
+          Risk halt active: daily loss limit reached; new buys remain blocked for this UTC day.
+        </div>
+      )}
+
       <section className="summary-grid" aria-label="Engine summary">
         <div className="card">
           <div className="card-label">Mode &amp; Safety Flags</div>
@@ -35,6 +41,11 @@ export function StatusPanel({ snapshot }: StatusPanelProps) {
           <div className="card-sub mono">
             Snapshot: {formatUtcIso(snapshot.generatedAtMs)}
           </div>
+          {snapshot.dayUtc && (
+            <div className="card-sub mono">
+              Day (UTC): {snapshot.dayUtc} · fixed stop · frozen D
+            </div>
+          )}
         </div>
 
         <div className="card">
@@ -56,13 +67,29 @@ export function StatusPanel({ snapshot }: StatusPanelProps) {
         </div>
 
         <div className="card">
-          <div className="card-label">Buy Quota</div>
+          <div className="card-label">Buy Quota &amp; Activity</div>
           <div className="card-value mono">
             {snapshot.quota.filledBuysToday} / {snapshot.quota.max}
           </div>
           <div className="card-sub">
             Pending entry slots: <span className="mono">{snapshot.quota.pendingEntrySlots}</span>
           </div>
+          {snapshot.slots && (
+            <div className="card-sub">
+              Position slots:{' '}
+              <span className="mono">
+                {snapshot.slots.activeContracts} / {snapshot.slots.max}
+              </span>
+            </div>
+          )}
+          {snapshot.exits && (
+            <div className="card-sub">
+              Filled sell orders / round trips:{' '}
+              <span className="mono">
+                {snapshot.exits.filledSellOrders} / {snapshot.exits.completedRoundTrips}
+              </span>
+            </div>
+          )}
         </div>
 
         <div className="card">
@@ -75,6 +102,12 @@ export function StatusPanel({ snapshot }: StatusPanelProps) {
                 {formatCents(snapshot.exposure.capCents)}
               </dd>
             </div>
+            {snapshot.baseline && (
+              <div>
+                <dt>Per-game cap</dt>
+                <dd className="mono">{formatCents(snapshot.baseline.perGameExposureCapCents)}</dd>
+              </div>
+            )}
             <div>
               <dt>Daily loss</dt>
               <dd className="mono">{dailyLossLabel}</dd>
@@ -85,6 +118,33 @@ export function StatusPanel({ snapshot }: StatusPanelProps) {
             </div>
           </dl>
         </div>
+
+        {snapshot.baseline && (
+          <div className="card">
+            <div className="card-label">Daily Baseline (Frozen)</div>
+            <dl className="kv-list">
+              <div>
+                <dt>Opening D</dt>
+                <dd className="mono">{formatCents(snapshot.baseline.openingCashCents)}</dd>
+              </div>
+              <div>
+                <dt>1% buy max</dt>
+                <dd className="mono">{formatCents(snapshot.baseline.maxBuyDebitCents)}</dd>
+              </div>
+              <div>
+                <dt>Opening E0</dt>
+                <dd className="mono">{formatCents(snapshot.baseline.openingEquityCents)}</dd>
+              </div>
+              <div>
+                <dt>Gross spend</dt>
+                <dd className="mono">
+                  {formatCents(snapshot.baseline.grossBuySpendTodayCents)} /{' '}
+                  {formatCents(snapshot.baseline.dailyGrossBuySpendCapCents)}
+                </dd>
+              </div>
+            </dl>
+          </div>
+        )}
       </section>
 
       <section className="section" aria-labelledby="positions-heading">

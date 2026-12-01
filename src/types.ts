@@ -168,6 +168,8 @@ export type SkipReason =
   | 'BOOK_MISSING'
   | 'BOOK_STALE'
   | 'BOOK_FUTURE'
+  | 'MISSING_GAME_ID'
+  | 'BOOK_IDENTITY_MISMATCH'
   | 'NO_ASK'
   | 'ASK_ABOVE_CAP'
   | 'INSUFFICIENT_CAPITAL'
@@ -367,11 +369,22 @@ export interface SnapshotPosition {
 export interface Snapshot {
   schemaVersion: 1;
   generatedAtMs: Ms;
+  dayUtc?: string;
   mode: Mode;
   riskHalted: boolean;
   recoveryHold: boolean;
   cash: { cashCents: Cents; reservedCents: Cents; freeCashCents: Cents };
+  baseline?: {
+    openingCashCents: Cents;
+    openingEquityCents: Cents;
+    maxBuyDebitCents: Cents;
+    dailyGrossBuySpendCapCents: Cents;
+    grossBuySpendTodayCents: Cents;
+    perGameExposureCapCents: Cents;
+  };
   quota: { filledBuysToday: number; pendingEntrySlots: number; max: number };
+  slots?: { activeContracts: number; max: number };
+  exits?: { filledSellOrders: number; completedRoundTrips: number };
   exposure: { totalCents: Cents; capCents: Cents };
   dailyLoss: { lossCents: Cents | null; haltAtCents: Cents };
   positions: SnapshotPosition[];

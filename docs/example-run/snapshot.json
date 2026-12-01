@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
   "generatedAtMs": 1796032212000,
+  "dayUtc": "2026-11-30",
   "mode": "EXIT_ONLY",
   "riskHalted": false,
   "recoveryHold": false,
@@ -9,10 +10,26 @@
     "reservedCents": 0,
     "freeCashCents": 49502
   },
+  "baseline": {
+    "openingCashCents": 50000,
+    "openingEquityCents": 50000,
+    "maxBuyDebitCents": 500,
+    "dailyGrossBuySpendCapCents": 50000,
+    "grossBuySpendTodayCents": 810,
+    "perGameExposureCapCents": 1000
+  },
   "quota": {
     "filledBuysToday": 2,
     "pendingEntrySlots": 0,
     "max": 100
+  },
+  "slots": {
+    "activeContracts": 1,
+    "max": 20
+  },
+  "exits": {
+    "filledSellOrders": 2,
+    "completedRoundTrips": 1
   },
   "exposure": {
     "totalCents": 486,

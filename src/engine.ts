@@ -2,6 +2,7 @@ import type { ExchangeAdapter } from './adapter.js';
 import { type Clock, utcDay } from './clock.js';
 import { DEFAULT_CONFIG } from './config.js';
 import {
+  activeContracts,
   applyAllocation,
   applyFill,
   applyOutcome,
@@ -22,7 +23,7 @@ import {
 } from './ledger.js';
 import { checkAdmission, dailyLoss, freshness, grossProceeds, isLossHalt, planEntry, sellLimitPrice, stopTriggered } from './risk.js';
 import { SerialQueue } from './serialQueue.js';
-import { initialSignalState, onTrade, startCooldown } from './signal.js';
+import { initialSignalState, onTrade, resetArm, startCooldown } from './signal.js';
 import type {
   AllocationEvent,
   AuditEntry,
@@ -116,6 +117,8 @@ function isValidBookLevel(level: Level): boolean {
 
 function isValidBookEvent(event: BookEvent): boolean {
   return (
+    event.ticker.trim().length > 0 &&
+    event.gameId.trim().length > 0 &&
     Number.isInteger(event.seq) &&
     Array.isArray(event.yesBids) &&
     Array.isArray(event.noBids) &&
@@ -171,9 +174,15 @@ export class Engine {
 
   snapshot(): Snapshot {
     const now = this.clock.nowMs();
-    const venue = this.activeVenue().venue;
+    const { target, venue } = this.activeVenue();
     const ledger = venue.ledger;
     const reserved = reservedCents(ledger);
+    const filledSellOrders = Object.values(ledger.orders).filter(
+      (order) => order.side === 'SELL' && order.filledQty > 0,
+    ).length;
+    const completedRoundTrips = this.innerState.audit.filter(
+      (entry) => entry.target === target && entry.kind === 'POSITION_CLOSED',
+    ).length;
     const positions: SnapshotPosition[] = Object.values(ledger.positions)
       .sort((a, b) => (a.ticker < b.ticker ? -1 : a.ticker > b.ticker ? 1 : 0))
       .map((pos) => {
@@ -196,6 +205,7 @@ export class Engine {
     return {
       schemaVersion: 1,
       generatedAtMs: now,
+      dayUtc: ledger.dayUtc,
       mode: this.innerState.mode,
       riskHalted: this.innerState.riskHalted,
       recoveryHold: this.innerState.recoveryHold,
@@ -204,10 +214,26 @@ export class Engine {
         reservedCents: reserved,
         freeCashCents: freeCashCents(ledger),
       },
+      baseline: {
+        openingCashCents: ledger.openingCashCents,
+        openingEquityCents: ledger.openingEquityCents,
+        maxBuyDebitCents: this.config.maxBuyDebitCents,
+        dailyGrossBuySpendCapCents: this.config.dailyGrossBuySpendCapCents,
+        grossBuySpendTodayCents: ledger.grossBuySpendTodayCents,
+        perGameExposureCapCents: this.config.perGameExposureCapCents,
+      },
       quota: {
         filledBuysToday: ledger.filledBuysToday,
         pendingEntrySlots: pendingEntrySlots(ledger),
         max: this.config.maxFilledBuyOrdersPerDay,
+      },
+      slots: {
+        activeContracts: activeContracts(ledger),
+        max: this.config.maxContractSlots,
+      },
+      exits: {
+        filledSellOrders,
+        completedRoundTrips,
       },
       exposure: {
         totalCents: exposureCents(ledger),
@@ -365,6 +391,15 @@ export class Engine {
     return created;
   }
 
+  private resetVenueArming(venue: Venue): void {
+    for (const ticker of Object.keys(venue.signals)) {
+      const current = venue.signals[ticker];
+      if (current) {
+        venue.signals[ticker] = resetArm(current);
+      }
+    }
+  }
+
   private startTickerCooldown(
     venue: Venue,
     ticker: string,
@@ -476,6 +511,10 @@ export class Engine {
       this.skipEntry(venue, target, event.ticker, 'CONTRACT_ACTIVE', 'contract already active', now, auditThisCall);
       return;
     }
+    if (!event.gameId.trim()) {
+      this.skipEntry(venue, target, event.ticker, 'MISSING_GAME_ID', 'trade missing gameId', now, auditThisCall);
+      return;
+    }
 
     const book = Object.hasOwn(venue.books, event.ticker) ? venue.books[event.ticker] : undefined;
     if (!book) {
@@ -489,6 +528,18 @@ export class Engine {
     }
     if (bookFresh === 'FUTURE') {
       this.skipEntry(venue, target, event.ticker, 'BOOK_FUTURE', `book executedAtMs ${book.executedAtMs} > now ${now}`, now, auditThisCall);
+      return;
+    }
+    if (book.ticker !== event.ticker || book.gameId !== event.gameId) {
+      this.skipEntry(
+        venue,
+        target,
+        event.ticker,
+        'BOOK_IDENTITY_MISMATCH',
+        `book ${book.ticker}/${book.gameId} does not match trade ${event.ticker}/${event.gameId}`,
+        now,
+        auditThisCall,
+      );
       return;
     }
 
@@ -623,6 +674,22 @@ export class Engine {
         ticker: event.ticker,
         reason: 'INVALID_BOOK',
         detail: { bookId: event.id, seq: event.seq },
+      });
+      return;
+    }
+    const activePos = Object.hasOwn(venue.ledger.positions, event.ticker)
+      ? venue.ledger.positions[event.ticker]
+      : undefined;
+    const mismatchedOrder = openOrders(venue.ledger, event.ticker).find((o) => o.gameId !== event.gameId);
+    if ((activePos && activePos.gameId !== event.gameId) || mismatchedOrder) {
+      this.recordAudit(now, 'EVENT_REJECTED', target, auditThisCall, {
+        ticker: event.ticker,
+        reason: 'IDENTITY_MISMATCH',
+        detail: {
+          bookId: event.id,
+          bookGameId: event.gameId,
+          expectedGameId: activePos?.gameId ?? mismatchedOrder?.gameId,
+        },
       });
       return;
     }
@@ -900,6 +967,18 @@ export class Engine {
       if (pos && pos.ownedQty > 0 && pos.exitLatched) {
         await this.tryExit(order.ticker, target, venue, now, commandsThisCall, auditThisCall);
       }
+      if (
+        target === 'PRODUCTION' &&
+        this.innerState.mode === 'STOPPING' &&
+        openOrders(venue.ledger).length === 0
+      ) {
+        this.innerState.mode = 'OFF';
+        this.resetVenueArming(venue);
+        this.recordAudit(now, 'MODE_CHANGED', 'PRODUCTION', auditThisCall, {
+          reason: 'RECONCILED',
+          detail: { from: 'STOPPING', to: 'OFF' },
+        });
+      }
     }
   }
 
@@ -949,6 +1028,7 @@ export class Engine {
   ): Promise<void> {
     const prev = this.innerState.mode;
     this.innerState.mode = 'EXIT_ONLY';
+    this.resetVenueArming(this.innerState.production);
     if (prev !== 'EXIT_ONLY') {
       this.recordAudit(now, 'MODE_CHANGED', 'PRODUCTION', auditThisCall, {
         reason,
@@ -966,6 +1046,7 @@ export class Engine {
   ): Promise<void> {
     const prev = this.innerState.mode;
     this.innerState.mode = 'STOPPING';
+    this.resetVenueArming(this.innerState.production);
     if (prev !== 'STOPPING') {
       this.recordAudit(now, 'MODE_CHANGED', 'PRODUCTION', auditThisCall, {
         reason,
@@ -1037,6 +1118,17 @@ export class Engine {
           });
           return;
         }
+        if (
+          nextMode === 'DEMO' &&
+          (openOrders(this.innerState.production.ledger).length > 0 ||
+            Object.keys(this.innerState.production.ledger.positions).length > 0)
+        ) {
+          this.recordAudit(now, 'OPERATOR_REJECTED', 'PRODUCTION', auditThisCall, {
+            reason: 'ACTIVE_PRODUCTION_STATE',
+            detail: { from: mode, to: nextMode },
+          });
+          return;
+        }
         if (nextMode === 'EXIT_ONLY') {
           await this.enterExitOnly('SET_MODE', now, commandsThisCall, auditThisCall);
           return;
@@ -1044,6 +1136,9 @@ export class Engine {
         if (nextMode === 'STOPPING') {
           await this.enterStopping('SET_MODE', now, commandsThisCall, auditThisCall);
           return;
+        }
+        if (nextMode === 'OFF') {
+          this.resetVenueArming(mode === 'DEMO' ? this.innerState.demo : this.innerState.production);
         }
         this.innerState.mode = nextMode;
         this.recordAudit(now, 'MODE_CHANGED', 'PRODUCTION', auditThisCall, {
@@ -1117,12 +1212,14 @@ export class Engine {
     if (isLossHalt(loss, this.config)) {
       if (!this.innerState.riskHalted) {
         this.innerState.riskHalted = true;
+        this.resetVenueArming(this.innerState.production);
+        this.resetVenueArming(this.innerState.demo);
         this.recordAudit(now, 'RISK_HALTED', 'PRODUCTION', auditThisCall, {
           reason: 'LOSS_LIMIT_REACHED',
           detail: { lossCents: loss, haltAtCents: this.config.lossHaltCents },
         });
       }
-      if (this.innerState.mode === 'LIVE') {
+      if (this.innerState.mode === 'LIVE' || this.innerState.mode === 'EXIT_ONLY') {
         await this.enterExitOnly('RISK_HALTED', now, commandsThisCall, auditThisCall);
       }
     }

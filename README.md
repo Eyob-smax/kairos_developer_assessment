@@ -25,10 +25,14 @@ npm --prefix ui run dev                       # open the printed URL
 npm --prefix ui run build
 ```
 
-The panel loads `ui/public/snapshot.json` on start, and its file picker opens any other
-exported snapshot. It has no buttons that do anything.
+The panel loads `ui/public/snapshot.json` on start, and its file picker confirms via
+SweetAlert2 before replacing the view with any other exported snapshot (including the
+scenarios in `fixtures/snapshots/`). It stays strictly read-only with no trading control
+buttons.
 
-`docs/example-run/` holds the snapshot and trace from replaying `fixtures/session.json`.
+`docs/example-run/` holds the snapshot and trace from replaying `fixtures/session.json`,
+and `fixtures/snapshots/` holds exported snapshots for `session`, `risk-halt`,
+`unknown-recovery`, and `exit-blocked-and-quota`.
 
 ## Where things are
 
@@ -46,8 +50,9 @@ exported snapshot. It has no buttons that do anything.
 - `docs/design-notes.md`: notes A and B
 
 Libraries: TypeScript, Vitest for tests and tsx to run the replay script without a build
-step. The panel adds React, Vite, jsdom and Testing Library. The engine itself has no
-runtime dependencies.
+step. The panel adds React, Vite, SweetAlert2 (confirmation modal before replacing the
+loaded snapshot JSON), jsdom and Testing Library. The engine itself has no runtime
+dependencies.
 
 The event shapes follow the brief's suggested contract, plus a `type` field, `gameId` on
 books, VALUATION (supplies L) and ALLOCATION (external flow) events for the loss rule, and
@@ -72,6 +77,14 @@ Places where the brief left room and I picked something:
 - A fill that arrives after its order was reported terminal is rejected and audited, not
   booked; in production that ticker would need reconciling against the venue.
 - The mock fee is exactly 1c per contract per side; any other fee on a fill is rejected.
+- Entry arming resets on `PAUSE`, `STOP`, `OFF`, `RISK_HALTED`, and `loadState` restart while
+  preserving active cooldowns, orders, and positions.
+- Trades missing `gameId` or mismatched with the stored book skip entry
+  (`MISSING_GAME_ID` / `BOOK_IDENTITY_MISMATCH`), and mismatched books for active
+  positions/orders are rejected (`IDENTITY_MISMATCH`).
+- Switching to `DEMO` is rejected (`ACTIVE_PRODUCTION_STATE`) while production positions
+  or open orders remain; `STOPPING` transitions to `OFF` (`RECONCILED`) once all open
+  production orders reach `TERMINAL`.
 
 ## Brief test groups
 
@@ -101,12 +114,12 @@ Places where the brief left room and I picked something:
 | T6 | OFF/DEMO send no production writes; STOPPING only cancels | done | t6 |
 | T6 | loss at $75 halts, $76 doesn't; halt behaviour; $100 deposit doesn't hide it | done | t6 |
 | notes | note B rollover trace | done | docs/design-notes.md |
-| notes | note A contradictions from the Scenario 1 PDF | partial | attachment not available |
+| notes | note A contradictions from the Scenario 1 PDF | done | docs/design-notes.md |
+| scenario 1 | arm reset on pause/restart/halt; identity mismatch; DEMO guard; STOPPING -> OFF | done | t5, t6, engine, signal |
 
 ## Known limitations
 
 - No UTC day rollover: counters and D/E0 stay on the day the ledger was created.
-- Note A can't quote the Scenario 1 PDF because I didn't have it.
 - Loss uses a supplied L rather than valuing positions from the book, and is not evaluated
   until an L arrives.
 - One process only. The queue protects concurrent requests in that process; there is no
@@ -115,10 +128,14 @@ Places where the brief left room and I picked something:
 - The audit trail grows without limit inside the saved state.
 - The mock exchange answers right after submission. Later fills or outcomes are written as
   explicit fixture events.
+- No live/exchange-demo Kalshi integration, API credentials, email notifications, or UI
+  control buttons (excluded by the candidate assessment brief).
 
 ## Time spent
 
-About 6 hours in total, including setup, tests and documentation.
+About 6 hours in total for the initial submission, plus a short follow-up pass after
+receiving `Kairos_Auto_Trading_Scenario_1_Feature_Request.pdf` to complete Design Note A
+and align the engine/test consistency guards.
 
 ## AI use
 
@@ -127,9 +144,10 @@ tools, directed the agents, decided what went in, and I'm responsible for the re
 
 - Claude Code (Claude Opus) planned the work from the brief, defined the shared types and
   module interfaces, coordinated the other agents, reviewed and merged their work, and
-  drafted the docs.
-- Antigravity CLI agents (Gemini 4 Hydrogen) wrote most of the code and tests, test-first,
-  and ran separate reviews. Problems found in review were reproduced and fixed with tests.
-- Checks: the T1-T6 acceptance tests, unit tests, invariant checks under concurrent events
-  and a replay that gives identical output every run.
+  drafted the initial docs.
+- Antigravity agents (Gemini) wrote most of the initial modules and tests, ran separate
+  reviews, and completed Design Note A plus the Scenario 1 PDF consistency updates and
+  tests after the Scenario 1 document was added.
+- Checks: the T1-T6 acceptance tests, unit tests, UI tests, typecheck, build, invariant
+  checks under concurrent events, and a deterministic replay (`fixtures/session.json`).
 - No employer code, production data or secrets were used.

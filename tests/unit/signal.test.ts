@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CONFIG } from '../../src/config.js';
-import { initialSignalState, onTrade, startCooldown } from '../../src/signal.js';
+import { initialSignalState, onTrade, resetArm, startCooldown } from '../../src/signal.js';
 import type { SignalContext, TradeEvent } from '../../src/types.js';
 
 const T0 = 1_700_000_000_000;
@@ -450,5 +450,29 @@ describe('signal', () => {
       DEFAULT_CONFIG,
     );
     expect(blockedCross).toEqual({ kind: 'NONE', note: 'NO_CROSS' });
+  });
+
+  it('resetArm clears armedUntilMs while keeping cooldown and stream state', () => {
+    const s0 = initialSignalState(TICKER);
+    const { state: armed } = onTrade(s0, makeTrade({ seq: 1, priceCents: 79, executedAtMs: T0 }), makeCtx(), DEFAULT_CONFIG);
+    const withCooldown = { ...armed, cooldownUntilMs: T0 + 30_000 };
+    const snap = structuredClone(withCooldown);
+
+    const reset = resetArm(withCooldown);
+    expect(withCooldown).toEqual(snap);
+    expect(reset.armedUntilMs).toBeNull();
+    expect(reset.cooldownUntilMs).toBe(T0 + 30_000);
+    expect(reset.lastSeq).toBe(1);
+    expect(reset.lastPriceCents).toBe(79);
+    expect(reset.seenTradeIds).toEqual(['tr-1']);
+    expect(reset.seenTradeIds).not.toBe(withCooldown.seenTradeIds);
+
+    const { decision: noCross } = onTrade(
+      reset,
+      makeTrade({ seq: 2, priceCents: 80, executedAtMs: T0 + 35_000 }),
+      makeCtx({ nowMs: T0 + 35_000 }),
+      DEFAULT_CONFIG,
+    );
+    expect(noCross).toEqual({ kind: 'NONE', note: 'HIGH_WITHOUT_ARM' });
   });
 });

@@ -296,4 +296,60 @@ describe('T6 modes and loss halt', () => {
     expect(toStopping.audit.some((a) => a.kind === 'OPERATOR_REJECTED' && a.reason === 'RISK_HALTED')).toBe(true);
     expect(hStop.engine.state().mode).toBe('OFF');
   });
+
+  it('blocks live-to-demo abandonment and reconciles STOPPING to OFF when open orders finish', async () => {
+    const h = createHarness({
+      script: {
+        'T1-B-1': { fills: [{ qty: 6, priceCents: 80 }], outcome: 'TERMINAL' },
+      },
+    });
+
+    await h.dispatch(makeBook({ yesBids: [[79, 10]], noBids: [[20, 10]], executedAtMs: BASE_TIME_MS }));
+    await h.dispatch(makeTrade({ seq: 1, priceCents: 79, executedAtMs: BASE_TIME_MS }));
+    await h.dispatch(makeTrade({ seq: 2, priceCents: 80, executedAtMs: BASE_TIME_MS + 100 }));
+
+    // rejected while holding live position
+    const demoFromLive = await h.dispatch(makeOperator('SET_MODE', BASE_TIME_MS + 150, 'DEMO'));
+    expect(demoFromLive.audit.some((a) => a.kind === 'OPERATOR_REJECTED' && a.reason === 'ACTIVE_PRODUCTION_STATE')).toBe(true);
+    expect(h.engine.state().mode).toBe('LIVE');
+
+    // also rejected from OFF while live holdings remain
+    await h.dispatch(makeOperator('SET_MODE', BASE_TIME_MS + 200, 'OFF'));
+    const demoFromOff = await h.dispatch(makeOperator('SET_MODE', BASE_TIME_MS + 250, 'DEMO'));
+    expect(demoFromOff.audit.some((a) => a.kind === 'OPERATOR_REJECTED' && a.reason === 'ACTIVE_PRODUCTION_STATE')).toBe(true);
+    expect(h.engine.state().mode).toBe('OFF');
+
+    // STOP -> STOPPING -> TERMINAL outcome -> reconciled OFF
+    const state = makeBaseState(undefined, BASE_TIME_MS, { mode: 'LIVE' });
+    state.production.ledger = reserveBuy(state.production.ledger, {
+      orderId: 'T2-B-1',
+      ticker: 'T2',
+      gameId: 'G2',
+      qty: 6,
+      limitPriceCents: 80,
+      reservationCents: 486,
+      entryBook: { id: 'b2', executedAtMs: BASE_TIME_MS, yesBids: [[79, 10]], noBids: [[20, 10]] },
+      nowMs: BASE_TIME_MS,
+    });
+    const hStop = createHarness({ state });
+    const stopCmd = await hStop.dispatch(makeOperator('STOP', BASE_TIME_MS + 100));
+    expect(stopCmd.commands).toHaveLength(1);
+    expect(hStop.engine.state().mode).toBe('STOPPING');
+
+    const termRes = await hStop.dispatch(makeOutcome('T2-B-1', 'TERMINAL', BASE_TIME_MS + 200));
+    expect(hStop.engine.state().mode).toBe('OFF');
+    expect(
+      termRes.audit.some(
+        (a) =>
+          a.kind === 'MODE_CHANGED' &&
+          a.reason === 'RECONCILED' &&
+          a.detail?.from === 'STOPPING' &&
+          a.detail?.to === 'OFF',
+      ),
+    ).toBe(true);
+
+    // after reconciliation with no live holdings or open orders, switching to DEMO is allowed
+    await hStop.dispatch(makeOperator('SET_MODE', BASE_TIME_MS + 300, 'DEMO'));
+    expect(hStop.engine.state().mode).toBe('DEMO');
+  });
 });

@@ -1,4 +1,5 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
+import Swal from 'sweetalert2';
 import type { Snapshot } from '../../src/types.js';
 import { StatusPanel } from './StatusPanel.js';
 import { parseSnapshot } from './snapshot.js';
@@ -56,22 +57,35 @@ export function App() {
     };
   }, []);
 
-  function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
+  async function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    input.value = '';
     if (!file) return;
-    file
-      .text()
-      .then((text) => {
-        setState(parseJsonAndValidate(text, file.name));
-      })
-      .catch((err) => {
-        const msg = err instanceof Error ? err.message : String(err);
-        setState({
-          kind: 'error',
-          source: file.name,
-          message: `Could not read ${file.name}: ${msg}`,
-        });
+
+    const confirmation = await Swal.fire({
+      title: 'Load snapshot JSON?',
+      text: `Replace the current read-only view with "${file.name}"?`,
+      icon: 'question',
+      showCancelButton: true,
+      confirmButtonText: 'Load snapshot',
+      cancelButtonText: 'Cancel',
+    });
+    if (!confirmation.isConfirmed) {
+      return;
+    }
+
+    try {
+      const text = await file.text();
+      setState(parseJsonAndValidate(text, file.name));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setState({
+        kind: 'error',
+        source: file.name,
+        message: `Could not read ${file.name}: ${msg}`,
       });
+    }
   }
 
   return (

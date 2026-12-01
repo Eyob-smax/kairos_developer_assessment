@@ -57,6 +57,32 @@ describe('parseSnapshot', () => {
     if (result.ok) {
       expect(result.snapshot.dailyLoss.lossCents).toBeNull();
     }
+
+    const withNewBlockReasons = structuredClone(sampleSnapshot);
+    withNewBlockReasons.entryBlocks = [
+      { ticker: 'T1', reason: 'MISSING_GAME_ID', detail: 'trade missing gameId', atMs: 1796032240000 },
+      { ticker: 'T2', reason: 'BOOK_IDENTITY_MISMATCH', detail: 'mismatch', atMs: 1796032241000 },
+    ];
+    expect(parseSnapshot(withNewBlockReasons).ok).toBe(true);
+
+    const withExpandedFields = {
+      ...structuredClone(sampleSnapshot),
+      dayUtc: '2026-11-30',
+      baseline: {
+        openingCashCents: 50_000,
+        openingEquityCents: 50_000,
+        maxBuyDebitCents: 500,
+        dailyGrossBuySpendCapCents: 50_000,
+        grossBuySpendTodayCents: 1_292,
+        perGameExposureCapCents: 1_000,
+      },
+      slots: { activeContracts: 3, max: 20 },
+      exits: { filledSellOrders: 2, completedRoundTrips: 1 },
+    };
+    expect(parseSnapshot(withExpandedFields).ok).toBe(true);
+    expect(
+      parseSnapshot({ ...withExpandedFields, slots: { activeContracts: 1, max: 'bad' } }).ok,
+    ).toBe(false);
   });
 
   it('rejects non-objects', () => {

@@ -40,3 +40,18 @@ npm run replay -- fixtures/session.json [--out <dir>] [--ui]
 Output in the folder: `snapshot.json` (what the panel reads), `trace.json` (every command
 and audit entry) and `state.json` (the saved engine state). `--ui` also copies the snapshot
 to `ui/public/snapshot.json`.
+
+## Included fixtures and test snapshots
+
+Pre-exported snapshots for manual upload in the UI live in `fixtures/snapshots/`:
+
+- `fixtures/session.json` -> `fixtures/snapshots/session.snapshot.json`: normal session with
+  arm/crossing, partial buy/sell, 2 s retry on rebound, `ASK_ABOVE_CAP`, valuation, and `PAUSE`.
+- `fixtures/risk-halt.json` -> `fixtures/snapshots/risk-halt.snapshot.json`: `RISK_HALTED`
+  breach (`E0 = $500, F = $100, C = $500, L = $75`), pending buy cancellation, untriggered hold,
+  partial latched exit, and post-breach buy block.
+- `fixtures/unknown-recovery.json` -> `fixtures/snapshots/unknown-recovery.snapshot.json`:
+  `UNKNOWN` buy reservation, `UNKNOWN` sell (`BLOCKED_UNKNOWN_ORDER`), `SAVE_AND_RELOAD`, and
+  `RECOVERY_HOLD`.
+- `fixtures/exit-blocked-and-quota.json` -> `fixtures/snapshots/exit-blocked-and-quota.snapshot.json`:
+  `100 / 100` `QUOTA_EXHAUSTED` block and empty-bid `EXIT_BLOCKED_NO_BIDS`.

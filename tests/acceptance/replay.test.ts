@@ -142,4 +142,31 @@ describe('replay', () => {
       }),
     ).rejects.toThrow(/sorted|order|receivedAtMs/i);
   });
+
+  it('replays all scenario fixtures cleanly and matches committed snapshots', async () => {
+    const cases = [
+      { fixture: 'fixtures/session.json', snapshot: 'fixtures/snapshots/session.snapshot.json', mode: 'EXIT_ONLY', halted: false, hold: false },
+      { fixture: 'fixtures/risk-halt.json', snapshot: 'fixtures/snapshots/risk-halt.snapshot.json', mode: 'EXIT_ONLY', halted: true, hold: false },
+      { fixture: 'fixtures/unknown-recovery.json', snapshot: 'fixtures/snapshots/unknown-recovery.snapshot.json', mode: 'LIVE', halted: false, hold: true },
+      { fixture: 'fixtures/exit-blocked-and-quota.json', snapshot: 'fixtures/snapshots/exit-blocked-and-quota.snapshot.json', mode: 'LIVE', halted: false, hold: false },
+    ] as const;
+
+    const dir = mkdtempSync(join(tmpdir(), 'kairos-fixtures-'));
+    try {
+      for (const c of cases) {
+        const loaded = loadFixtureFile(c.fixture);
+        const outDir = join(dir, loaded.name);
+        const result = await runReplay(loaded, { outDir });
+        expect(result.snapshot.mode).toBe(c.mode);
+        expect(result.snapshot.riskHalted).toBe(c.halted);
+        expect(result.snapshot.recoveryHold).toBe(c.hold);
+        expect(parseSnapshot(result.snapshot)).toEqual({ ok: true, snapshot: result.snapshot });
+
+        const committed = JSON.parse(readFileSync(c.snapshot, 'utf8')) as Snapshot;
+        expect(result.snapshot).toEqual(committed);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

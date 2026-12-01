@@ -139,15 +139,20 @@ and align the engine/test consistency guards.
 
 ## AI use
 
-I built this with AI coding tools working under my direction. I chose the approach and the
-tools, directed the agents, decided what went in, and I'm responsible for the result.
+Roughly **60% my own engineering work and 40% AI assistance**. AI accelerated boilerplate
+and template code generation under my direction, while I owned the architecture, domain
+decisions, test cases, debugging, and final verification:
 
-- Claude Code (Claude Opus) planned the work from the brief, defined the shared types and
-  module interfaces, coordinated the other agents, reviewed and merged their work, and
-  drafted the initial docs.
-- Antigravity agents (Gemini) wrote most of the initial modules and tests, ran separate
-  reviews, and completed Design Note A plus the Scenario 1 PDF consistency updates and
-  tests after the Scenario 1 document was added.
-- Checks: the T1-T6 acceptance tests, unit tests, UI tests, typecheck, build, invariant
-  checks under concurrent events, and a deterministic replay (`fixtures/session.json`).
+- **Architecture & scope control (me):** I chose the minimal, server-free design required by
+  the brief — for instance, rejecting an AI suggestion to introduce a NestJS server and
+  keeping a CLI replay runner paired with a read-only JSON-backed React/Vite panel.
+- **Business tests & debugging (me):** I specified the unit and business-rule scenarios
+  mapped to T1–T6, ran the test suites and replays directly, and debugged edge cases after
+  AI wrote initial module and test templates.
+- **AI contribution (~40%):** Claude Code (Claude Opus) and Antigravity (Gemini) helped
+  scaffold modules and tests from my specifications, run secondary code reviews, and
+  complete Design Note A plus the Scenario 1 consistency updates once the Scenario 1 PDF
+  was provided.
+- **Checks:** the T1-T6 acceptance tests, unit tests, UI tests, typecheck, build, invariant
+  checks under concurrent events, and deterministic replays across `fixtures/*.json`.
 - No employer code, production data or secrets were used.

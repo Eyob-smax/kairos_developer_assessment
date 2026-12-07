@@ -1,3 +1,4 @@
+// Scripted local exchange adapter: records commands and queues deterministic fills/outcomes.
 import type { Clock } from './clock.js';
 import type { Cents, Command, EngineEvent, OutcomeStatus } from './types.js';
 

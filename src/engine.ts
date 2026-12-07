@@ -1,3 +1,4 @@
+// Event-driven strategy orchestrator: serializes events, enforces modes/loss halts, and emits audited commands.
 import type { ExchangeAdapter } from './adapter.js';
 import { type Clock, utcDay } from './clock.js';
 import { DEFAULT_CONFIG } from './config.js';
@@ -172,6 +173,7 @@ export class Engine {
     return structuredClone(this.innerState.audit);
   }
 
+  // Builds a read-only JSON summary for the UI without exposing mutating controls.
   snapshot(): Snapshot {
     const now = this.clock.nowMs();
     const { target, venue } = this.activeVenue();
@@ -452,6 +454,7 @@ export class Engine {
     });
   }
 
+  // Advances signal state on TRADE; if a crossing fires, runs all entry guards before submitting an IOC buy.
   private async handleTrade(
     event: TradeEvent,
     now: Ms,
@@ -629,6 +632,7 @@ export class Engine {
     }
   }
 
+  // Validates book sequence/identity, checks the fixed stop on fresh books, and triggers exits if latched.
   private async handleBook(
     event: BookEvent,
     now: Ms,
@@ -740,6 +744,7 @@ export class Engine {
     }
   }
 
+  // Submits a bounded IOC sell for a latched position unless blocked by mode, UNKNOWN order, 2s retry, or book.
   private async tryExit(
     ticker: string,
     target: CommandTarget,
@@ -832,6 +837,7 @@ export class Engine {
     await this.submitPlaceOrder(venue, target, cmd, now, commandsThisCall, auditThisCall);
   }
 
+  // Routes a fill to its owning venue (PRODUCTION or DEMO), starts cooldown on close, and re-checks loss.
   private async handleFill(
     event: FillEvent,
     now: Ms,
@@ -904,6 +910,7 @@ export class Engine {
     }
   }
 
+  // Reconciles TERMINAL/UNKNOWN outcomes, fires pending latched exits, and moves STOPPING -> OFF when clear.
   private async handleOutcome(
     event: OrderOutcomeEvent,
     now: Ms,
@@ -1056,6 +1063,7 @@ export class Engine {
     await this.cancelProductionOrders(() => true, reason, now, commandsThisCall, auditThisCall);
   }
 
+  // Enforces mode transitions (PAUSE -> EXIT_ONLY, STOP -> STOPPING, RESUME, and guarded SET_MODE).
   private async handleOperator(
     event: OperatorEvent,
     now: Ms,
@@ -1194,6 +1202,7 @@ export class Engine {
     );
   }
 
+  // Checks daily loss against 5% of E0; latches RISK_HALTED and drops LIVE/EXIT_ONLY buys without force-selling.
   private async evaluateLossRule(
     now: Ms,
     commandsThisCall: Command[],

@@ -73,6 +73,7 @@ export function freeCashCents(ledger: LedgerState): Cents {
   return ledger.cashCents - reservedCents(ledger);
 }
 
+// Unfilled non-terminal BUY orders still holding one of the 100 daily entry slots.
 export function pendingEntrySlots(ledger: LedgerState): number {
   let count = 0;
   for (const order of Object.values(ledger.orders)) {
@@ -106,6 +107,7 @@ export function activeContracts(ledger: LedgerState): number {
   return activeTickers.size;
 }
 
+// Committed cost+fees on held positions plus remaining max reservations on non-terminal BUYs.
 export function exposureCents(ledger: LedgerState, gameId?: string): Cents {
   let total = 0;
   for (const pos of Object.values(ledger.positions)) {
@@ -257,6 +259,7 @@ function rejectedFill(ledger: LedgerState, result: ApplyFillOutput['result']): A
   return { ledger, result, quotaCounted: false, positionClosed: false };
 }
 
+// Debits actual cost+fee, releases the filled slice of reservation, and counts the buy order once.
 function applyBuyFill(
   ledger: LedgerState,
   order: Order,
@@ -326,6 +329,7 @@ function applyBuyFill(
   };
 }
 
+// Credits net proceeds and removes proportional cost/fees without refunding daily buy count or spend.
 function applySellFill(
   ledger: LedgerState,
   order: Order,
@@ -381,6 +385,7 @@ function applySellFill(
   };
 }
 
+// Validates fill invariants/idempotency and updates cash, reservations, and positions atomically.
 export function applyFill(ledger: LedgerState, fill: FillEvent, config: Config): ApplyFillOutput {
   if (!isValidFill(fill)) {
     return rejectedFill(ledger, 'INVALID_FILL');
@@ -422,6 +427,7 @@ export function applyFill(ledger: LedgerState, fill: FillEvent, config: Config):
   return applySellFill(ledger, order, fill, nextOrders, nextPositions, nextProcessedFillIds);
 }
 
+// Applies TERMINAL (frees remaining buy reservation or starts 2s sell retry) or UNKNOWN (locks obligations).
 export function applyOutcome(ledger: LedgerState, outcome: OrderOutcomeEvent, nowMs: Ms, config: Config): ApplyOutcomeOutput {
   const order = Object.hasOwn(ledger.orders, outcome.orderId) ? ledger.orders[outcome.orderId] : undefined;
   if (!order) {

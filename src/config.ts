@@ -1,7 +1,9 @@
+// Authoritative synthetic profile ($500 bankroll, 1% sizing, 5% halt, 60s windows, 1c mock fee).
 import type { Config } from './types.js';
 
 const pct = (base: number, percent: number): number => Math.floor((base * percent) / 100);
 
+// Derives integer-cent caps from opening cash D and opening equity E0.
 export function makeConfig(openingCashCents = 50_000, openingEquityCents = 50_000): Config {
   return {
     openingCashCents,

@@ -1,3 +1,4 @@
+// Read-only React shell: fetches ./snapshot.json and confirms file-picker uploads via SweetAlert2.
 import { useEffect, useState, type ChangeEvent } from 'react';
 import Swal from 'sweetalert2';
 import type { Snapshot } from '../../src/types.js';

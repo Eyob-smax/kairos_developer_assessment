@@ -1,3 +1,4 @@
+// Pure read-only status panel displaying mode, flags, cash/baseline, quota/slots, positions, orders, blocks, and audit.
 import type { Snapshot } from '../../src/types.js';
 import { formatCents, formatPerContractCents, formatUtcIso } from './snapshot.js';
 
@@ -5,7 +6,44 @@ export interface StatusPanelProps {
   snapshot: Snapshot;
 }
 
-const MAX_AUDIT_ENTRIES = 20;
+const MAX_AUDIT_ENTRIES = 50;
+
+const CENTS_KEYS = new Set([
+  'priceCents',
+  'limitPriceCents',
+  'reservationCents',
+  'bEntryCents',
+  'bCurrentCents',
+  'feeCents',
+  'releasedCents',
+  'lossCents',
+  'haltAtCents',
+]);
+
+function formatAuditDetail(detail?: Record<string, unknown>): string {
+  if (!detail) return '-';
+  if (typeof detail.detail === 'string' && Object.keys(detail).length === 1) {
+    return detail.detail;
+  }
+  if (typeof detail.from === 'string' && typeof detail.to === 'string') {
+    return `${detail.from} -> ${detail.to}`;
+  }
+
+  const parts: string[] = [];
+  for (const [key, val] of Object.entries(detail)) {
+    if (val === undefined) continue;
+    if (CENTS_KEYS.has(key) && typeof val === 'number' && Number.isSafeInteger(val)) {
+      parts.push(`${key.replace(/Cents$/, '')}: ${formatCents(val)}`);
+    } else if (key.endsWith('Ms') && typeof val === 'number' && Number.isSafeInteger(val)) {
+      parts.push(`${key.replace(/Ms$/, '')}: ${formatUtcIso(val)}`);
+    } else if (typeof val === 'object' && val !== null) {
+      parts.push(`${key}: ${JSON.stringify(val)}`);
+    } else {
+      parts.push(`${key}: ${String(val)}`);
+    }
+  }
+  return parts.length > 0 ? parts.join(' · ') : '-';
+}
 
 export function StatusPanel({ snapshot }: StatusPanelProps) {
   const recentAudit = snapshot.recentAudit.slice(-MAX_AUDIT_ENTRIES);
@@ -282,9 +320,7 @@ export function StatusPanel({ snapshot }: StatusPanelProps) {
                     <td className="mono">{entry.target}</td>
                     <td className="mono">{entry.ticker ?? '-'}</td>
                     <td className="mono">{entry.reason ?? '-'}</td>
-                    <td className="mono">
-                      {entry.detail ? JSON.stringify(entry.detail) : '-'}
-                    </td>
+                    <td className="mono">{formatAuditDetail(entry.detail)}</td>
                   </tr>
                 ))}
               </tbody>

@@ -1,3 +1,4 @@
+// Atomic JSON state persistence with strict schema validation and safe restart recovery.
 import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { EngineState, Venue } from './engine.js';
@@ -206,6 +207,7 @@ export function saveState(state: EngineState): string {
   return `${JSON.stringify(state, null, 2)}\n`;
 }
 
+// Validates saved JSON, clears pre-restart entry arming, sets recoveryHold=true, and logs STATE_LOADED.
 export function loadState(json: string, nowMs: Ms): EngineState {
   assertInt(nowMs, 'nowMs');
 
@@ -279,6 +281,7 @@ export function loadState(json: string, nowMs: Ms): EngineState {
   return restored;
 }
 
+// Writes to a temp file then renames atomically so crashes never leave a half-written state file.
 export function saveStateToFile(filePath: string, state: EngineState): void {
   const dir = dirname(filePath);
   mkdirSync(dir, { recursive: true });

@@ -1,3 +1,4 @@
+// Pure strategy math: orderbook conversion, sizing, depth checks, admission limits, fixed stop, and daily loss.
 import type {
   AdmissionResult,
   BookSnapshot,
@@ -19,6 +20,7 @@ export function normalizeBids(levels: readonly Level[]): Level[] {
     .sort((a, b) => b[0] - a[0]);
 }
 
+// Converts NO bids into YES buying asks (ask = 100c - NO bid price).
 export function yesAskLevels(book: Pick<BookSnapshot, 'noBids'>): Level[] {
   return normalizeBids(book.noBids).map(([price, qty]): Level => [100 - price, qty]);
 }
@@ -34,6 +36,7 @@ export function freshness(executedAtMs: Ms, nowMs: Ms, maxAgeMs: Ms): Freshness 
   return 'FRESH';
 }
 
+// Walks YES bids best-first for q contracts; unfillable size contributes zero proceeds.
 export function grossProceeds(yesBids: readonly Level[], qty: number): Cents {
   if (qty <= 0) return 0;
   let remaining = qty;
@@ -47,6 +50,7 @@ export function grossProceeds(yesBids: readonly Level[], qty: number): Cents {
   return total;
 }
 
+// Sums positive YES bid quantity within 2c of the best bid (exit liquidity guard).
 export function qualifyingSellDepth(yesBids: readonly Level[]): number {
   const normalized = normalizeBids(yesBids);
   const threshold = sellLimitPrice(normalized);
@@ -88,6 +92,7 @@ function findBindingBudget(
   return { bindingLimit, budgetCents };
 }
 
+// Sizes max whole contracts within capital and ask limits, then requires full sell depth without shrinking.
 export function planEntry(book: BookSnapshot, metrics: LedgerMetrics, config: Config): PlanResult {
   const asks = yesAskLevels(book);
   const bestAskLevel = asks[0];
@@ -149,6 +154,7 @@ export function planEntry(book: BookSnapshot, metrics: LedgerMetrics, config: Co
   };
 }
 
+// Atomic pre-reservation check: active contract, 100-buy quota, 20 slots, free cash, spend, and exposure caps.
 export function checkAdmission(metrics: LedgerMetrics, reservationCents: Cents, config: Config): AdmissionResult {
   if (metrics.contractActive) {
     return { ok: false, reason: 'CONTRACT_ACTIVE', detail: 'contract already active' };
@@ -179,16 +185,19 @@ export function checkAdmission(metrics: LedgerMetrics, reservationCents: Cents, 
   return { ok: true };
 }
 
+// Fixed stop fires only when current proceeds B(q) are strictly below entry B_entry(q).
 // both sides use the same q, so comparing totals equals comparing B(q) and avoids rounding
 export function stopTriggered(currentYesBids: readonly Level[], entryYesBids: readonly Level[], ownedQty: number): boolean {
   return grossProceeds(currentYesBids, ownedQty) < grossProceeds(entryYesBids, ownedQty);
 }
 
+// Bounded IOC sell limit: 2c below fresh best YES bid, floored at 1c.
 export function sellLimitPrice(yesBids: readonly Level[]): Cents | null {
   const best = normalizeBids(yesBids)[0];
   return best ? Math.max(1, best[0] - 2) : null;
 }
 
+// Computes max(0, E0 + externalFlows - cash - L) so external deposits cannot mask losses.
 export function dailyLoss(input: {
   openingEquityCents: Cents;
   externalFlowsCents: Cents;

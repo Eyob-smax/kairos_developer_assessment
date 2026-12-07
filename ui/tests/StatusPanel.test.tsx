@@ -136,23 +136,25 @@ describe('StatusPanel', () => {
     expect(summary.getByText('$12.92 / $500.00')).toBeTruthy();
   });
 
-  it('shows the last 20 audit entries', () => {
+  it('shows up to the last 50 audit entries and formats audit details cleanly', () => {
     const base = loadSample();
-    const manyAudit = Array.from({ length: 25 }, (_, i) => ({
+    const manyAudit = Array.from({ length: 55 }, (_, i) => ({
       seq: i + 1,
       atMs: 1796032200000 + i * 1000,
       kind: 'ARMED' as const,
       target: 'PRODUCTION' as const,
       ticker: `TICKER-${i + 1}`,
+      ...(i === 54 ? { detail: { priceCents: 78, renewed: false } } : {}),
     }));
     const snapshot: Snapshot = { ...base, recentAudit: manyAudit };
 
     render(<StatusPanel snapshot={snapshot} />);
 
-    const audit = within(screen.getByRole('region', { name: 'Recent Audit (20)' }));
+    const audit = within(screen.getByRole('region', { name: 'Recent Audit (50)' }));
     expect(audit.queryByText('TICKER-5')).toBeNull();
     expect(audit.getByText('TICKER-6')).toBeTruthy();
-    expect(audit.getByText('TICKER-25')).toBeTruthy();
+    expect(audit.getByText('TICKER-55')).toBeTruthy();
+    expect(audit.getByText('price: $0.78 · renewed: false')).toBeTruthy();
   });
 });
 

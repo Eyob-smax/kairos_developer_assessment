@@ -1,3 +1,4 @@
+// In-process async FIFO mutex so concurrent events cannot race past admission checks.
 export class SerialQueue {
   private tail: Promise<void> = Promise.resolve();
 

@@ -1,3 +1,4 @@
+// Deterministic CLI fixture runner that exports snapshot.json, trace.json, and state.json.
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';

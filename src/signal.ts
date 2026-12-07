@@ -1,3 +1,4 @@
+// Per-ticker entry state machine: validates trade stream, arms <=79c, and consumes one crossing >=80c.
 import type {
   Config,
   SignalContext,
@@ -19,6 +20,7 @@ export function initialSignalState(ticker: string): SignalState {
   };
 }
 
+// Enforces chronological seq/timestamp order, deduplication, 1-99c price grid, and 2s freshness.
 function validateTrade(
   state: SignalState,
   trade: TradeEvent,
@@ -40,6 +42,7 @@ function validateTrade(
   return null;
 }
 
+// Evaluates one trade: arms/renews on <=79c, or consumes the arm once on an upward crossing >=80c.
 export function onTrade(
   state: SignalState,
   trade: TradeEvent,
@@ -111,6 +114,7 @@ export function onTrade(
   };
 }
 
+// Clears any active arm and blocks re-arming for 60s after a skip, zero fill, or closed position.
 export function startCooldown(state: SignalState, nowMs: number, config: Config): SignalState {
   return {
     ...state,
@@ -120,6 +124,7 @@ export function startCooldown(state: SignalState, nowMs: number, config: Config)
   };
 }
 
+// Clears entry arming on pause/restart/halt while preserving cooldowns and stream history.
 export function resetArm(state: SignalState): SignalState {
   return {
     ...state,

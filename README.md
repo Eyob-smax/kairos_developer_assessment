@@ -133,26 +133,34 @@ Places where the brief left room and I picked something:
 
 ## Time spent
 
-About 6 hours in total for the initial submission, plus a short follow-up pass after
-receiving `Kairos_Auto_Trading_Scenario_1_Feature_Request.pdf` to complete Design Note A
-and align the engine/test consistency guards.
+About 6 hours in total for the initial submission, plus a follow-up pass after receiving
+`Kairos_Auto_Trading_Scenario_1_Feature_Request.pdf` to complete Design Note A and align
+the engine/test consistency guards. Most of that time was spent studying the domain-specific
+trading and risk logic and verifying what each rule means in practice (YES/NO orderbook
+inversion, depth-aware stop `B(q)` vs `B_entry(q)`, frozen `D` vs `E0`, cash vs
+reservations, `UNKNOWN` order obligations, mode precedence, and catching numerical
+contradictions across the specs) rather than writing boilerplate.
 
 ## AI use
 
-Roughly **60% my own engineering work and 40% AI assistance**. AI accelerated boilerplate
-and template code generation under my direction, while I owned the architecture, domain
-decisions, test cases, debugging, and final verification:
+Roughly **60% my own engineering work and 40% AI assistance**, divided clearly between
+domain ownership and template generation:
 
-- **Architecture & scope control (me):** I chose the minimal, server-free design required by
-  the brief — for instance, rejecting an AI suggestion to introduce a NestJS server and
-  keeping a CLI replay runner paired with a read-only JSON-backed React/Vite panel.
-- **Business tests & debugging (me):** I specified the unit and business-rule scenarios
-  mapped to T1–T6, ran the test suites and replays directly, and debugged edge cases after
-  AI wrote initial module and test templates.
-- **AI contribution (~40%):** Claude Code (Claude Opus) and Antigravity (Gemini) helped
-  scaffold modules and tests from my specifications, run secondary code reviews, and
-  complete Design Note A plus the Scenario 1 consistency updates once the Scenario 1 PDF
-  was provided.
+- **What I did (~60%):**
+  - **Domain comprehension (largest time investment):** Worked through the sports-contract
+    market rules, stop/sizing formulas, risk limits, and edge cases until every invariant
+    made sense before accepting code.
+  - **Architecture & scope control:** Chose the minimal, server-free design required by the
+    brief — rejecting an AI suggestion to introduce a NestJS server and keeping a CLI replay
+    runner paired with a read-only JSON-backed React/Vite panel.
+  - **Business tests & debugging:** Specified the unit and business-rule scenarios mapped to
+    T1–T6, ran the test suites and replays directly, and debugged edge cases after AI wrote
+    initial module and test templates.
+- **What the AI agents did (~40%):**
+  - Claude Code (Claude Opus) and Antigravity (Gemini) scaffolded boilerplate/module code
+    and initial test templates from my specifications, ran secondary reviews, and assisted
+    with Design Note A and the Scenario 1 consistency updates once the Scenario 1 PDF was
+    added.
 - **Checks:** the T1-T6 acceptance tests, unit tests, UI tests, typecheck, build, invariant
   checks under concurrent events, and deterministic replays across `fixtures/*.json`.
 - No employer code, production data or secrets were used.

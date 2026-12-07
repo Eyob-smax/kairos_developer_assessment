@@ -1,5 +1,5 @@
 // Pure read-only status panel displaying mode, flags, cash/baseline, quota/slots, positions, orders, blocks, and audit.
-import type { Snapshot } from '../../src/types.js';
+import type { AuditEntry, Snapshot } from '../../src/types.js';
 import { formatCents, formatPerContractCents, formatUtcIso } from './snapshot.js';
 
 export interface StatusPanelProps {
@@ -20,8 +20,92 @@ const CENTS_KEYS = new Set([
   'haltAtCents',
 ]);
 
-function formatAuditDetail(detail?: Record<string, unknown>): string {
+function auditActionTag(
+  entry: AuditEntry,
+): { label: string; tone: 'badge-ok' | 'badge-danger' | 'badge-warn' } | null {
+  if (entry.kind === 'STOP_TRIGGERED') return { label: 'STOP LOSS FIRED', tone: 'badge-danger' };
+  if (entry.kind === 'EXIT_BLOCKED') return { label: 'SELL WAITING', tone: 'badge-warn' };
+  if (entry.kind === 'POSITION_CLOSED') return { label: 'EXITED POSITION', tone: 'badge-ok' };
+  if (entry.kind === 'RISK_HALTED') return { label: 'RISK HALT', tone: 'badge-danger' };
+  if (entry.kind === 'ENTRY_ADMITTED') return { label: 'BUY ADMITTED', tone: 'badge-ok' };
+  if (entry.kind === 'FILL_APPLIED') {
+    if (entry.detail?.side === 'BUY') return { label: 'BUY FILLED', tone: 'badge-ok' };
+    if (entry.detail?.side === 'SELL') return { label: 'SELL FILLED', tone: 'badge-danger' };
+  }
+  if (entry.kind === 'COMMAND_EMITTED') {
+    if (entry.detail?.type === 'CANCEL_ORDER') return { label: 'CANCEL ORDER', tone: 'badge-warn' };
+    if (typeof entry.detail?.orderId === 'string') {
+      if (/-B-\d+$/.test(entry.detail.orderId)) return { label: 'BUY ORDER', tone: 'badge-ok' };
+      if (/-S-\d+$/.test(entry.detail.orderId)) return { label: 'SELL ATTEMPT', tone: 'badge-danger' };
+    }
+  }
+  return null;
+}
+
+function formatAuditDetail(entry: AuditEntry, prevArmedPriceCents?: number): string {
+  const detail = entry.detail;
   if (!detail) return '-';
+
+  if (entry.kind === 'ARMED' && typeof detail.priceCents === 'number') {
+    const parts = [`armed @ ${formatCents(detail.priceCents)} (<= $0.79)`];
+    if (detail.renewed === true) parts.push('renewed');
+    if (typeof detail.armedUntilMs === 'number') {
+      parts.push(`until ${formatUtcIso(detail.armedUntilMs)}`);
+    }
+    return parts.join(' · ');
+  }
+
+  if (entry.kind === 'CROSSING' && typeof detail.priceCents === 'number') {
+    const from = prevArmedPriceCents !== undefined ? `${formatCents(prevArmedPriceCents)} ` : '';
+    return `crossed ${from}-> ${formatCents(detail.priceCents)} (>= $0.80)`;
+  }
+
+  if (
+    entry.kind === 'STOP_TRIGGERED' &&
+    typeof detail.ownedQty === 'number' &&
+    typeof detail.bCurrentCents === 'number' &&
+    typeof detail.bEntryCents === 'number'
+  ) {
+    const currPer =
+      typeof detail.bCurrentPerContractCents === 'number'
+        ? formatPerContractCents(detail.bCurrentPerContractCents)
+        : formatCents(detail.bCurrentCents);
+    const entryPer =
+      typeof detail.bEntryPerContractCents === 'number'
+        ? formatPerContractCents(detail.bEntryPerContractCents)
+        : formatCents(detail.bEntryCents);
+    return `qty ${detail.ownedQty} · bid ${currPer} < entry ${entryPer} (${formatCents(detail.bCurrentCents)} < ${formatCents(detail.bEntryCents)})`;
+  }
+
+  if (
+    entry.kind === 'ENTRY_ADMITTED' &&
+    typeof detail.orderId === 'string' &&
+    typeof detail.qty === 'number' &&
+    typeof detail.limitPriceCents === 'number' &&
+    typeof detail.reservationCents === 'number' &&
+    typeof detail.bEntryCents === 'number'
+  ) {
+    return `${detail.orderId} · qty ${detail.qty} @ ${formatCents(detail.limitPriceCents)} · reserved ${formatCents(detail.reservationCents)} · stop ${formatCents(detail.bEntryCents)}`;
+  }
+
+  if (
+    entry.kind === 'FILL_APPLIED' &&
+    typeof detail.orderId === 'string' &&
+    typeof detail.qty === 'number' &&
+    typeof detail.priceCents === 'number' &&
+    typeof detail.feeCents === 'number'
+  ) {
+    return `${detail.orderId} · ${detail.qty} @ ${formatCents(detail.priceCents)} (fee ${formatCents(detail.feeCents)})`;
+  }
+
+  if (
+    entry.kind === 'LOSS_EVALUATED' &&
+    typeof detail.lossCents === 'number' &&
+    typeof detail.haltAtCents === 'number'
+  ) {
+    return `loss ${formatCents(detail.lossCents)} / halt ${formatCents(detail.haltAtCents)}`;
+  }
+
   if (typeof detail.detail === 'string' && Object.keys(detail).length === 1) {
     return detail.detail;
   }
@@ -47,6 +131,20 @@ function formatAuditDetail(detail?: Record<string, unknown>): string {
 
 export function StatusPanel({ snapshot }: StatusPanelProps) {
   const recentAudit = snapshot.recentAudit.slice(-MAX_AUDIT_ENTRIES);
+  const lastArmedPriceByTicker = new Map<string, number>();
+  const auditRows = recentAudit.map((entry) => {
+    const prevArmed = entry.ticker ? lastArmedPriceByTicker.get(entry.ticker) : undefined;
+    if (entry.kind === 'ARMED' && entry.ticker && typeof entry.detail?.priceCents === 'number') {
+      lastArmedPriceByTicker.set(entry.ticker, entry.detail.priceCents);
+    } else if (entry.kind === 'CROSSING' && entry.ticker) {
+      lastArmedPriceByTicker.delete(entry.ticker);
+    }
+    return {
+      entry,
+      tag: auditActionTag(entry),
+      detailText: formatAuditDetail(entry, prevArmed),
+    };
+  });
   const dailyLossLabel =
     snapshot.dailyLoss.lossCents === null
       ? 'not evaluated'
@@ -304,6 +402,7 @@ export function StatusPanel({ snapshot }: StatusPanelProps) {
                 <tr>
                   <th>Seq</th>
                   <th>Time (UTC)</th>
+                  <th>Action</th>
                   <th>Kind</th>
                   <th>Target</th>
                   <th>Ticker</th>
@@ -312,15 +411,18 @@ export function StatusPanel({ snapshot }: StatusPanelProps) {
                 </tr>
               </thead>
               <tbody>
-                {recentAudit.map((entry) => (
+                {auditRows.map(({ entry, tag, detailText }) => (
                   <tr key={entry.seq}>
                     <td className="mono num">{entry.seq}</td>
                     <td className="mono">{formatUtcIso(entry.atMs)}</td>
+                    <td className="mono">
+                      {tag ? <span className={`badge ${tag.tone}`}>{tag.label}</span> : '-'}
+                    </td>
                     <td className="mono">{entry.kind}</td>
                     <td className="mono">{entry.target}</td>
                     <td className="mono">{entry.ticker ?? '-'}</td>
                     <td className="mono">{entry.reason ?? '-'}</td>
-                    <td className="mono">{formatAuditDetail(entry.detail)}</td>
+                    <td className="mono">{detailText}</td>
                   </tr>
                 ))}
               </tbody>

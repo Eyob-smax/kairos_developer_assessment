@@ -185,6 +185,10 @@ body {
   color: var(--danger-text);
 }
 
+.audit-tag {
+  margin-left: 0.4rem;
+}
+
 .kv-list {
   margin: 0;
   display: flex;

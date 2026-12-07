@@ -154,7 +154,117 @@ describe('StatusPanel', () => {
     expect(audit.queryByText('TICKER-5')).toBeNull();
     expect(audit.getByText('TICKER-6')).toBeTruthy();
     expect(audit.getByText('TICKER-55')).toBeTruthy();
-    expect(audit.getByText('price: $0.78 · renewed: false')).toBeTruthy();
+    expect(audit.getByText('armed @ $0.78 (<= $0.79)')).toBeTruthy();
+  });
+
+  it('shows Action column tags for BUY, STOP LOSS FIRED, SELL ATTEMPT, SELL FILLED, and CANCEL', () => {
+    const base = loadSample();
+    const snapshot: Snapshot = {
+      ...base,
+      recentAudit: [
+        {
+          seq: 1,
+          atMs: 1796032203500,
+          kind: 'COMMAND_EMITTED',
+          target: 'PRODUCTION',
+          ticker: 'KXNBA-LAL-YES',
+          detail: { commandId: 'cmd-1', type: 'PLACE_ORDER', orderId: 'KXNBA-LAL-YES-B-1' },
+        },
+        {
+          seq: 2,
+          atMs: 1796032205500,
+          kind: 'STOP_TRIGGERED',
+          target: 'PRODUCTION',
+          ticker: 'KXNBA-LAL-YES',
+          detail: {
+            ownedQty: 4,
+            bCurrentCents: 308,
+            bEntryCents: 316,
+            bCurrentPerContractCents: 77,
+            bEntryPerContractCents: 79,
+          },
+        },
+        {
+          seq: 3,
+          atMs: 1796032205500,
+          kind: 'COMMAND_EMITTED',
+          target: 'PRODUCTION',
+          ticker: 'KXNBA-LAL-YES',
+          detail: { commandId: 'cmd-2', type: 'PLACE_ORDER', orderId: 'KXNBA-LAL-YES-S-1' },
+        },
+        {
+          seq: 4,
+          atMs: 1796032205500,
+          kind: 'FILL_APPLIED',
+          target: 'PRODUCTION',
+          ticker: 'KXNBA-LAL-YES',
+          detail: { orderId: 'KXNBA-LAL-YES-S-1', side: 'SELL', qty: 2, priceCents: 75, feeCents: 2 },
+        },
+        {
+          seq: 5,
+          atMs: 1796032206000,
+          kind: 'COMMAND_EMITTED',
+          target: 'PRODUCTION',
+          ticker: 'KXNBA-LAL-YES',
+          detail: { commandId: 'cmd-3', type: 'CANCEL_ORDER', orderId: 'KXNBA-LAL-YES-B-2' },
+        },
+      ],
+    };
+
+    render(<StatusPanel snapshot={snapshot} />);
+
+    const audit = within(screen.getByRole('region', { name: 'Recent Audit (5)' }));
+    expect(audit.getByText('BUY ORDER')).toBeTruthy();
+    expect(audit.getByText('STOP LOSS FIRED')).toBeTruthy();
+    expect(audit.getByText('SELL ATTEMPT')).toBeTruthy();
+    expect(audit.getByText('SELL FILLED')).toBeTruthy();
+    expect(audit.getByText('CANCEL ORDER')).toBeTruthy();
+  });
+
+  it('shows armed-to-crossing price transitions and stop comparisons clearly', () => {
+    const base = loadSample();
+    const snapshot: Snapshot = {
+      ...base,
+      recentAudit: [
+        {
+          seq: 1,
+          atMs: 1796032203200,
+          kind: 'ARMED',
+          target: 'PRODUCTION',
+          ticker: 'KXNBA-LAL-YES',
+          detail: { priceCents: 78, renewed: false },
+        },
+        {
+          seq: 2,
+          atMs: 1796032203500,
+          kind: 'CROSSING',
+          target: 'PRODUCTION',
+          ticker: 'KXNBA-LAL-YES',
+          detail: { priceCents: 80 },
+        },
+        {
+          seq: 3,
+          atMs: 1796032205500,
+          kind: 'STOP_TRIGGERED',
+          target: 'PRODUCTION',
+          ticker: 'KXNBA-LAL-YES',
+          detail: {
+            ownedQty: 4,
+            bCurrentCents: 308,
+            bEntryCents: 316,
+            bCurrentPerContractCents: 77,
+            bEntryPerContractCents: 79,
+          },
+        },
+      ],
+    };
+
+    render(<StatusPanel snapshot={snapshot} />);
+
+    const audit = within(screen.getByRole('region', { name: 'Recent Audit (3)' }));
+    expect(audit.getByText('armed @ $0.78 (<= $0.79)')).toBeTruthy();
+    expect(audit.getByText('crossed $0.78 -> $0.80 (>= $0.80)')).toBeTruthy();
+    expect(audit.getByText('qty 4 · bid $0.77 < entry $0.79 ($3.08 < $3.16)')).toBeTruthy();
   });
 });
 
